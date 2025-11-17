@@ -1,0 +1,1495 @@
+# KitchenWare Stock Management System - API Testing Guide
+
+## Table of Contents
+1. [Initial Setup](#initial-setup)
+2. [Authentication](#authentication)
+3. [API Endpoints with Examples](#api-endpoints-with-examples)
+4. [Testing Workflow](#testing-workflow)
+5. [Error Handling](#error-handling)
+6. [Postman Environment Setup](#postman-environment-setup)
+
+---
+
+## Initial Setup
+
+### Prerequisites
+- Python 3.11+
+- PostgreSQL 14+
+- Redis (optional, for caching)
+- Django 4.2+
+- Django REST Framework
+
+### Installation Steps
+
+\`\`\`bash
+# 1. Clone the project
+git clone <repository-url>
+cd kitchenware-backend
+
+# 2. Create virtual environment
+python -m venv venv
+source venv/bin/activate  # On Windows: venv\Scripts\activate
+
+# 3. Install dependencies
+pip install -r requirements.txt
+
+# 4. Create .env file
+cp .env.example .env
+# Edit .env with your database credentials
+
+# 5. Run migrations
+python manage.py makemigrations
+python manage.py migrate
+
+# 6. Create superuser
+python manage.py createsuperuser
+# Email: admin@kitchenware.co.tz
+# Username: admin
+# Password: YourSecurePassword123
+
+# 7. Load sample data (optional)
+python manage.py loaddata initial_categories.json
+
+# 8. Run development server
+python manage.py runserver
+\`\`\`
+
+### Base URL
+\`\`\`
+http://localhost:8000
+\`\`\`
+
+---
+
+## Authentication
+
+### Login Endpoint
+
+**Endpoint:** `POST /api/auth/login/`
+
+**Request Headers:**
+\`\`\`json
+{
+  "Content-Type": "application/json"
+}
+\`\`\`
+
+**Request Body:**
+\`\`\`json
+{
+  "email": "admin@kitchenware.co.tz",
+  "password": "YourSecurePassword123"
+}
+\`\`\`
+
+**Response (Success - 200):**
+\`\`\`json
+{
+  "access": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "refresh": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+  "user": {
+    "id": 1,
+    "email": "admin@kitchenware.co.tz",
+    "name": "Admin User",
+    "role": "admin"
+  }
+}
+\`\`\`
+
+**Response (Error - 401):**
+\`\`\`json
+{
+  "detail": "No active account found with the given credentials"
+}
+\`\`\`
+
+### Token Refresh
+
+**Endpoint:** `POST /api/auth/refresh/`
+
+**Request Body:**
+\`\`\`json
+{
+  "refresh": "your-refresh-token-here"
+}
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "access": "new-access-token-here"
+}
+\`\`\`
+
+### Setting Authorization Header
+
+In Postman, for every request after login:
+- Go to **Headers** tab
+- Add key: `Authorization`
+- Add value: `Bearer {access_token}`
+
+Or use the **Authorization** tab:
+- Type: `Bearer Token`
+- Token: `{access_token}`
+
+---
+
+## API Endpoints with Examples
+
+### 1. USER MANAGEMENT ENDPOINTS
+
+#### 1.1 List All Users (Admin Only)
+
+**Endpoint:** `GET /api/users/`
+
+**Headers:**
+\`\`\`
+Authorization: Bearer {access_token}
+Content-Type: application/json
+\`\`\`
+
+**Query Parameters:**
+\`\`\`
+?search=john
+?role=seller
+?is_active=true
+?ordering=-created_at
+\`\`\`
+
+**Response (200):**
+\`\`\`json
+{
+  "count": 25,
+  "next": "http://localhost:8000/api/users/?page=2",
+  "previous": null,
+  "results": [
+    {
+      "id": 1,
+      "email": "admin@kitchenware.co.tz",
+      "username": "admin",
+      "first_name": "Admin",
+      "last_name": "User",
+      "role": "admin",
+      "phone": "+255789012345",
+      "is_active": true,
+      "created_at": "2024-01-15T10:30:00Z"
+    },
+    {
+      "id": 2,
+      "email": "seller1@kitchenware.co.tz",
+      "username": "seller1",
+      "first_name": "John",
+      "last_name": "Doe",
+      "role": "seller",
+      "phone": "+255712345678",
+      "employee_id": "EMP001",
+      "department": "Sales",
+      "hire_date": "2023-06-01",
+      "salary": 1500000.00,
+      "commission_rate": 5.00,
+      "total_sales": 45000000.00,
+      "is_active": true,
+      "created_at": "2024-01-20T14:20:00Z"
+    }
+  ]
+}
+\`\`\`
+
+#### 1.2 Create New User (Admin Only)
+
+**Endpoint:** `POST /api/users/`
+
+**Request Body - Admin User:**
+\`\`\`json
+{
+  "email": "new-admin@kitchenware.co.tz",
+  "username": "newadmin",
+  "first_name": "New",
+  "last_name": "Admin",
+  "password": "SecurePassword123!",
+  "role": "admin",
+  "phone": "+255789012345",
+  "is_active": true
+}
+\`\`\`
+
+**Request Body - Seller User:**
+\`\`\`json
+{
+  "email": "newseller@kitchenware.co.tz",
+  "username": "newseller",
+  "first_name": "Jane",
+  "last_name": "Smith",
+  "password": "SecurePassword123!",
+  "role": "seller",
+  "phone": "+255712345679",
+  "employee_id": "EMP002",
+  "department": "Sales",
+  "hire_date": "2024-01-15",
+  "salary": 1200000.00,
+  "commission_rate": 5.50,
+  "is_active": true
+}
+\`\`\`
+
+**Response (201):**
+\`\`\`json
+{
+  "id": 3,
+  "email": "newseller@kitchenware.co.tz",
+  "username": "newseller",
+  "first_name": "Jane",
+  "last_name": "Smith",
+  "role": "seller",
+  "phone": "+255712345679",
+  "employee_id": "EMP002",
+  "department": "Sales",
+  "hire_date": "2024-01-15",
+  "salary": 1200000.00,
+  "commission_rate": 5.50,
+  "total_sales": 0.00,
+  "is_active": true,
+  "created_at": "2024-01-25T11:45:00Z"
+}
+\`\`\`
+
+#### 1.3 Get Current User Profile
+
+**Endpoint:** `GET /api/users/me/`
+
+**Response:**
+\`\`\`json
+{
+  "id": 1,
+  "email": "admin@kitchenware.co.tz",
+  "username": "admin",
+  "first_name": "Admin",
+  "last_name": "User",
+  "role": "admin",
+  "phone": "+255789012345",
+  "address": "Dar es Salaam, Tanzania",
+  "is_active": true,
+  "avatar": null,
+  "created_at": "2024-01-15T10:30:00Z"
+}
+\`\`\`
+
+#### 1.4 Update User Profile
+
+**Endpoint:** `PUT /api/users/me/`
+
+**Request Body:**
+\`\`\`json
+{
+  "first_name": "Admin",
+  "last_name": "Updated",
+  "phone": "+255789012346",
+  "address": "New Address, Dar es Salaam"
+}
+\`\`\`
+
+**Response (200):**
+\`\`\`json
+{
+  "id": 1,
+  "email": "admin@kitchenware.co.tz",
+  "first_name": "Admin",
+  "last_name": "Updated",
+  "phone": "+255789012346",
+  "address": "New Address, Dar es Salaam",
+  "is_active": true
+}
+\`\`\`
+
+#### 1.5 Get User by ID
+
+**Endpoint:** `GET /api/users/1/`
+
+**Response:**
+\`\`\`json
+{
+  "id": 1,
+  "email": "admin@kitchenware.co.tz",
+  "username": "admin",
+  "first_name": "Admin",
+  "last_name": "User",
+  "role": "admin",
+  "phone": "+255789012345",
+  "is_active": true,
+  "created_at": "2024-01-15T10:30:00Z",
+  "updated_at": "2024-01-25T12:00:00Z"
+}
+\`\`\`
+
+#### 1.6 Update User (Admin Only)
+
+**Endpoint:** `PUT /api/users/2/`
+
+**Request Body:**
+\`\`\`json
+{
+  "first_name": "John",
+  "last_name": "Updated",
+  "phone": "+255712345678",
+  "salary": 1500000.00,
+  "commission_rate": 6.00,
+  "is_active": true
+}
+\`\`\`
+
+#### 1.7 List Sellers (Admin Only)
+
+**Endpoint:** `GET /api/users/sellers/`
+
+**Response:**
+\`\`\`json
+{
+  "count": 5,
+  "results": [
+    {
+      "id": 2,
+      "email": "seller1@kitchenware.co.tz",
+      "first_name": "John",
+      "last_name": "Doe",
+      "employee_id": "EMP001",
+      "department": "Sales",
+      "salary": 1500000.00,
+      "commission_rate": 5.00,
+      "total_sales": 45000000.00,
+      "is_active": true
+    }
+  ]
+}
+\`\`\`
+
+---
+
+### 2. CATEGORY ENDPOINTS
+
+#### 2.1 List All Categories
+
+**Endpoint:** `GET /api/categories/`
+
+**Query Parameters:**
+\`\`\`
+?search=kitchenware
+?is_active=true
+?ordering=name
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "count": 8,
+  "results": [
+    {
+      "id": 1,
+      "name": "Cookware",
+      "description": "Cooking pots, pans, and related items",
+      "parent": null,
+      "is_active": true,
+      "sort_order": 1,
+      "created_at": "2024-01-10T09:00:00Z"
+    },
+    {
+      "id": 2,
+      "name": "Baking",
+      "description": "Baking molds, trays, and accessories",
+      "parent": null,
+      "is_active": true,
+      "sort_order": 2,
+      "created_at": "2024-01-10T09:15:00Z"
+    },
+    {
+      "id": 3,
+      "name": "Cutlery",
+      "description": "Knives, forks, spoons, and utensils",
+      "parent": null,
+      "is_active": true,
+      "sort_order": 3,
+      "created_at": "2024-01-10T09:30:00Z"
+    }
+  ]
+}
+\`\`\`
+
+#### 2.2 Create Category (Admin Only)
+
+**Endpoint:** `POST /api/categories/`
+
+**Request Body:**
+\`\`\`json
+{
+  "name": "Non-Stick Cookware",
+  "description": "Non-stick pots and pans for easy cooking",
+  "parent": 1,
+  "is_active": true,
+  "sort_order": 1
+}
+\`\`\`
+
+**Response (201):**
+\`\`\`json
+{
+  "id": 4,
+  "name": "Non-Stick Cookware",
+  "description": "Non-stick pots and pans for easy cooking",
+  "parent": 1,
+  "is_active": true,
+  "sort_order": 1,
+  "created_at": "2024-01-25T13:00:00Z"
+}
+\`\`\`
+
+#### 2.3 Get Category by ID
+
+**Endpoint:** `GET /api/categories/1/`
+
+**Response:**
+\`\`\`json
+{
+  "id": 1,
+  "name": "Cookware",
+  "description": "Cooking pots, pans, and related items",
+  "parent": null,
+  "is_active": true,
+  "sort_order": 1,
+  "created_at": "2024-01-10T09:00:00Z",
+  "updated_at": "2024-01-25T13:00:00Z"
+}
+\`\`\`
+
+#### 2.4 Update Category (Admin Only)
+
+**Endpoint:** `PUT /api/categories/1/`
+
+**Request Body:**
+\`\`\`json
+{
+  "name": "Cookware & Pots",
+  "description": "Updated description",
+  "sort_order": 2,
+  "is_active": true
+}
+\`\`\`
+
+#### 2.5 Delete Category (Admin Only)
+
+**Endpoint:** `DELETE /api/categories/4/`
+
+**Response:** 204 No Content
+
+---
+
+### 3. PRODUCT ENDPOINTS
+
+#### 3.1 List All Products
+
+**Endpoint:** `GET /api/products/`
+
+**Query Parameters:**
+\`\`\`
+?search=pot
+?category=1
+?min_price=10000
+?max_price=500000
+?in_stock=true
+?ordering=-created_at
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "count": 45,
+  "next": "http://localhost:8000/api/products/?page=2",
+  "results": [
+    {
+      "id": 1,
+      "name": "Stainless Steel Cooking Pot 5L",
+      "description": "Heavy-duty stainless steel pot for cooking",
+      "sku": "POT-001",
+      "category": {
+        "id": 1,
+        "name": "Cookware"
+      },
+      "price": 125000.00,
+      "stock": 50,
+      "min_stock": 10,
+      "unit": "pcs",
+      "is_active": true,
+      "primary_image": "http://localhost:8000/media/products/pot-001.jpg",
+      "weight": 2.5,
+      "dimensions": "30cm x 25cm x 20cm",
+      "material": "Stainless Steel",
+      "brand": "Premium Cookware",
+      "supplier": "Supplier A",
+      "created_at": "2024-01-15T10:00:00Z"
+    },
+    {
+      "id": 2,
+      "name": "Non-Stick Frying Pan 30cm",
+      "description": "Non-stick frying pan perfect for everyday cooking",
+      "sku": "PAN-002",
+      "category": {
+        "id": 1,
+        "name": "Cookware"
+      },
+      "price": 85000.00,
+      "stock": 35,
+      "min_stock": 5,
+      "unit": "pcs",
+      "is_active": true,
+      "primary_image": "http://localhost:8000/media/products/pan-002.jpg",
+      "weight": 1.8,
+      "dimensions": "30cm x 3cm x 5cm",
+      "material": "Aluminum with Non-Stick Coating",
+      "brand": "EasyChef",
+      "supplier": "Supplier B",
+      "created_at": "2024-01-16T11:30:00Z"
+    }
+  ]
+}
+\`\`\`
+
+#### 3.2 Create Product (Admin Only)
+
+**Endpoint:** `POST /api/products/`
+
+**Request Body:**
+\`\`\`json
+{
+  "name": "Glass Mixing Bowl Set",
+  "description": "Set of 3 glass mixing bowls for food preparation",
+  "sku": "BOWL-003",
+  "category": 1,
+  "price": 45000.00,
+  "cost_price": 30000.00,
+  "stock": 100,
+  "min_stock": 20,
+  "max_stock": 200,
+  "unit": "set",
+  "is_active": true,
+  "barcode": "1234567890123",
+  "weight": 1.5,
+  "length": 25,
+  "width": 25,
+  "height": 15,
+  "material": "Borosilicate Glass",
+  "brand": "KitchenMaster",
+  "supplier": "Local Supplier"
+}
+\`\`\`
+
+**Response (201):**
+\`\`\`json
+{
+  "id": 46,
+  "name": "Glass Mixing Bowl Set",
+  "description": "Set of 3 glass mixing bowls for food preparation",
+  "sku": "BOWL-003",
+  "category": 1,
+  "price": 45000.00,
+  "cost_price": 30000.00,
+  "stock": 100,
+  "min_stock": 20,
+  "max_stock": 200,
+  "unit": "set",
+  "is_active": true,
+  "barcode": "1234567890123",
+  "weight": 1.5,
+  "length": 25,
+  "width": 25,
+  "height": 15,
+  "material": "Borosilicate Glass",
+  "brand": "KitchenMaster",
+  "supplier": "Local Supplier",
+  "created_at": "2024-01-25T14:30:00Z"
+}
+\`\`\`
+
+#### 3.3 Get Product by ID
+
+**Endpoint:** `GET /api/products/1/`
+
+**Response:**
+\`\`\`json
+{
+  "id": 1,
+  "name": "Stainless Steel Cooking Pot 5L",
+  "description": "Heavy-duty stainless steel pot for cooking",
+  "sku": "POT-001",
+  "category": {
+    "id": 1,
+    "name": "Cookware"
+  },
+  "price": 125000.00,
+  "cost_price": 80000.00,
+  "stock": 50,
+  "min_stock": 10,
+  "max_stock": 200,
+  "unit": "pcs",
+  "is_active": true,
+  "barcode": "9876543210123",
+  "weight": 2.5,
+  "length": 30,
+  "width": 25,
+  "height": 20,
+  "material": "Stainless Steel",
+  "brand": "Premium Cookware",
+  "supplier": "Supplier A",
+  "images": [
+    {
+      "id": 1,
+      "image": "http://localhost:8000/media/products/pot-001-front.jpg",
+      "is_primary": true,
+      "alt_text": "Front view of cooking pot"
+    },
+    {
+      "id": 2,
+      "image": "http://localhost:8000/media/products/pot-001-side.jpg",
+      "is_primary": false,
+      "alt_text": "Side view of cooking pot"
+    }
+  ],
+  "created_by": {
+    "id": 1,
+    "name": "Admin User"
+  },
+  "created_at": "2024-01-15T10:00:00Z",
+  "updated_at": "2024-01-25T14:45:00Z"
+}
+\`\`\`
+
+#### 3.4 Update Product (Admin Only)
+
+**Endpoint:** `PUT /api/products/1/`
+
+**Request Body:**
+\`\`\`json
+{
+  "name": "Premium Stainless Steel Cooking Pot 5L",
+  "price": 135000.00,
+  "cost_price": 85000.00,
+  "stock": 55,
+  "min_stock": 15,
+  "description": "Updated heavy-duty stainless steel pot for cooking"
+}
+\`\`\`
+
+#### 3.5 Upload Product Images (Admin Only)
+
+**Endpoint:** `POST /api/products/1/upload_images/`
+
+**Request Type:** Form Data (multipart/form-data)
+
+**Fields:**
+- `images` (file): Select multiple image files
+
+**Response:**
+\`\`\`json
+[
+  {
+    "id": 5,
+    "image": "http://localhost:8000/media/products/pot-001-new.jpg",
+    "is_primary": true,
+    "alt_text": ""
+  },
+  {
+    "id": 6,
+    "image": "http://localhost:8000/media/products/pot-001-detail.jpg",
+    "is_primary": false,
+    "alt_text": ""
+  }
+]
+\`\`\`
+
+#### 3.6 List Low Stock Products
+
+**Endpoint:** `GET /api/products/low_stock/`
+
+**Response:**
+\`\`\`json
+[
+  {
+    "id": 3,
+    "name": "Ceramic Knife Set",
+    "sku": "KNIFE-003",
+    "stock": 8,
+    "min_stock": 10,
+    "price": 95000.00,
+    "category": {
+      "id": 3,
+      "name": "Cutlery"
+    }
+  },
+  {
+    "id": 7,
+    "name": "Baking Sheet Tray",
+    "sku": "TRAY-001",
+    "stock": 3,
+    "min_stock": 5,
+    "price": 35000.00,
+    "category": {
+      "id": 2,
+      "name": "Baking"
+    }
+  }
+]
+\`\`\`
+
+#### 3.7 Get Product Analytics (Admin Only)
+
+**Endpoint:** `GET /api/products/analytics/`
+
+**Response:**
+\`\`\`json
+{
+  "total_products": 45,
+  "total_selling_value": 5625000.00,
+  "total_cost_value": 3750000.00,
+  "total_profit_value": 1875000.00,
+  "low_stock_count": 8,
+  "out_of_stock_count": 2,
+  "average_profit_margin": 45.5
+}
+\`\`\`
+
+#### 3.8 Delete Product (Admin Only)
+
+**Endpoint:** `DELETE /api/products/46/`
+
+**Response:** 204 No Content
+
+---
+
+### 4. SALES/POS ENDPOINTS
+
+#### 4.1 List All Sales
+
+**Endpoint:** `GET /api/sales/`
+
+**Query Parameters (Admin):**
+\`\`\`
+?search=RCP-20240125
+?status=completed
+?seller=2
+?ordering=-created_at
+?start_date=2024-01-01
+?end_date=2024-01-31
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "count": 23,
+  "next": "http://localhost:8000/api/sales/?page=2",
+  "results": [
+    {
+      "id": 1,
+      "seller": {
+        "id": 2,
+        "name": "John Doe"
+      },
+      "customer_name": "Hassan Ahmed",
+      "customer_phone": "+255654321098",
+      "receipt_number": "RCP-20240125-0001",
+      "subtotal": 350000.00,
+      "tax": 35000.00,
+      "discount": 0.00,
+      "total": 385000.00,
+      "payment_method": "cash",
+      "cash_received": 400000.00,
+      "change_amount": 15000.00,
+      "status": "completed",
+      "notes": "Regular customer",
+      "items_count": 3,
+      "created_at": "2024-01-25T15:30:00Z"
+    }
+  ]
+}
+\`\`\`
+
+#### 4.2 Create New Sale
+
+**Endpoint:** `POST /api/sales/`
+
+**Request Body:**
+\`\`\`json
+{
+  "customer_name": "Hassan Ahmed",
+  "customer_phone": "+255654321098",
+  "discount": 0.00,
+  "notes": "Regular customer",
+  "items": [
+    {
+      "product": 1,
+      "quantity": 2,
+      "unit_price": 125000.00,
+      "discount": 0.00
+    },
+    {
+      "product": 2,
+      "quantity": 1,
+      "unit_price": 85000.00,
+      "discount": 10000.00
+    }
+  ]
+}
+\`\`\`
+
+**Response (201):**
+\`\`\`json
+{
+  "id": 24,
+  "seller": 2,
+  "customer_name": "Hassan Ahmed",
+  "customer_phone": "+255654321098",
+  "receipt_number": "RCP-20240125-0024",
+  "subtotal": 335000.00,
+  "tax": 33500.00,
+  "discount": 10000.00,
+  "total": 358500.00,
+  "payment_method": "cash",
+  "cash_received": null,
+  "change_amount": null,
+  "status": "pending",
+  "notes": "Regular customer",
+  "items": [
+    {
+      "id": 45,
+      "product": {
+        "id": 1,
+        "name": "Stainless Steel Cooking Pot 5L"
+      },
+      "quantity": 2,
+      "unit_price": 125000.00,
+      "total_price": 250000.00,
+      "discount": 0.00
+    },
+    {
+      "id": 46,
+      "product": {
+        "id": 2,
+        "name": "Non-Stick Frying Pan 30cm"
+      },
+      "quantity": 1,
+      "unit_price": 85000.00,
+      "total_price": 75000.00,
+      "discount": 10000.00
+    }
+  ],
+  "created_at": "2024-01-25T15:45:00Z"
+}
+\`\`\`
+
+#### 4.3 Get Sale by ID
+
+**Endpoint:** `GET /api/sales/1/`
+
+**Response:**
+\`\`\`json
+{
+  "id": 1,
+  "seller": {
+    "id": 2,
+    "name": "John Doe",
+    "employee_id": "EMP001"
+  },
+  "customer_name": "Hassan Ahmed",
+  "customer_phone": "+255654321098",
+  "receipt_number": "RCP-20240125-0001",
+  "subtotal": 350000.00,
+  "tax": 35000.00,
+  "discount": 0.00,
+  "total": 385000.00,
+  "payment_method": "cash",
+  "cash_received": 400000.00,
+  "change_amount": 15000.00,
+  "status": "completed",
+  "notes": "Regular customer",
+  "items": [
+    {
+      "id": 1,
+      "product": {
+        "id": 1,
+        "name": "Stainless Steel Cooking Pot 5L",
+        "sku": "POT-001"
+      },
+      "quantity": 2,
+      "unit_price": 125000.00,
+      "total_price": 250000.00,
+      "discount": 0.00
+    },
+    {
+      "id": 2,
+      "product": {
+        "id": 2,
+        "name": "Non-Stick Frying Pan 30cm",
+        "sku": "PAN-002"
+      },
+      "quantity": 1,
+      "unit_price": 85000.00,
+      "total_price": 85000.00,
+      "discount": 0.00
+    }
+  ],
+  "created_at": "2024-01-25T15:30:00Z",
+  "updated_at": "2024-01-25T15:32:00Z"
+}
+\`\`\`
+
+#### 4.4 Complete Sale / Process Payment
+
+**Endpoint:** `POST /api/sales/1/complete/`
+
+**Request Body:**
+\`\`\`json
+{
+  "cash_received": 400000.00
+}
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "id": 1,
+  "receipt_number": "RCP-20240125-0001",
+  "total": 385000.00,
+  "cash_received": 400000.00,
+  "change_amount": 15000.00,
+  "status": "completed",
+  "message": "Sale completed successfully. Change: TZS 15,000.00"
+}
+\`\`\`
+
+#### 4.5 Update Sale Status
+
+**Endpoint:** `PUT /api/sales/1/`
+
+**Request Body:**
+\`\`\`json
+{
+  "status": "completed"
+}
+\`\`\`
+
+#### 4.6 Get Current Seller's Sales
+
+**Endpoint:** `GET /api/sales/my_sales/`
+
+**Response:**
+\`\`\`json
+{
+  "count": 15,
+  "results": [
+    {
+      "id": 24,
+      "customer_name": "Hassan Ahmed",
+      "receipt_number": "RCP-20240125-0024",
+      "total": 358500.00,
+      "status": "completed",
+      "items_count": 2,
+      "created_at": "2024-01-25T15:45:00Z"
+    }
+  ]
+}
+\`\`\`
+
+#### 4.7 Cancel Sale
+
+**Endpoint:** `DELETE /api/sales/24/`
+
+**Response:** 204 No Content
+
+---
+
+### 5. REPORTS ENDPOINTS
+
+#### 5.1 Dashboard Statistics (Admin Only)
+
+**Endpoint:** `GET /api/reports/dashboard/`
+
+**Response:**
+\`\`\`json
+{
+  "total_sales_today": 3,
+  "total_revenue_today": 1150000.00,
+  "total_products": 45,
+  "low_stock_count": 8,
+  "out_of_stock_count": 2,
+  "total_sellers": 5,
+  "total_revenue_this_month": 28500000.00,
+  "top_products": [
+    {
+      "id": 1,
+      "name": "Stainless Steel Cooking Pot 5L",
+      "quantity_sold": 125,
+      "revenue": 15625000.00
+    },
+    {
+      "id": 2,
+      "name": "Non-Stick Frying Pan 30cm",
+      "quantity_sold": 98,
+      "revenue": 8330000.00
+    }
+  ],
+  "sales_by_status": {
+    "completed": 45,
+    "pending": 3,
+    "cancelled": 2,
+    "refunded": 1
+  }
+}
+\`\`\`
+
+#### 5.2 Sales Reports (Admin Only)
+
+**Endpoint:** `GET /api/reports/sales/`
+
+**Query Parameters:**
+\`\`\`
+?start_date=2024-01-01
+?end_date=2024-01-31
+?seller_id=2
+?period=monthly
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "period": "January 2024",
+  "total_sales_count": 45,
+  "total_revenue": 28500000.00,
+  "total_discount": 450000.00,
+  "total_tax": 2850000.00,
+  "average_transaction": 633333.33,
+  "daily_sales": [
+    {
+      "date": "2024-01-25",
+      "sales_count": 8,
+      "revenue": 3200000.00,
+      "average_transaction": 400000.00
+    },
+    {
+      "date": "2024-01-24",
+      "sales_count": 6,
+      "revenue": 2400000.00,
+      "average_transaction": 400000.00
+    }
+  ]
+}
+\`\`\`
+
+#### 5.3 Inventory Reports (Admin Only)
+
+**Endpoint:** `GET /api/reports/inventory/`
+
+**Response:**
+\`\`\`json
+{
+  "total_products": 45,
+  "total_stock_value": 5625000.00,
+  "total_cost_value": 3750000.00,
+  "potential_profit": 1875000.00,
+  "low_stock_items": 8,
+  "out_of_stock_items": 2,
+  "stock_by_category": [
+    {
+      "category": "Cookware",
+      "total_items": 12,
+      "total_quantity": 450,
+      "stock_value": 2250000.00
+    },
+    {
+      "category": "Baking",
+      "total_items": 8,
+      "total_quantity": 280,
+      "stock_value": 1400000.00
+    }
+  ],
+  "low_stock_products": [
+    {
+      "id": 3,
+      "name": "Ceramic Knife Set",
+      "sku": "KNIFE-003",
+      "current_stock": 8,
+      "min_stock": 10,
+      "stock_status": "low"
+    }
+  ]
+}
+\`\`\`
+
+#### 5.4 Seller Performance Report (Admin Only)
+
+**Endpoint:** `GET /api/reports/sellers/`
+
+**Query Parameters:**
+\`\`\`
+?start_date=2024-01-01
+?end_date=2024-01-31
+?ordering=-total_sales
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "count": 5,
+  "results": [
+    {
+      "id": 2,
+      "name": "John Doe",
+      "employee_id": "EMP001",
+      "total_sales": 15,
+      "total_revenue": 6500000.00,
+      "average_transaction": 433333.33,
+      "commission_rate": 5.00,
+      "commission_earned": 325000.00,
+      "top_product": "Stainless Steel Cooking Pot 5L",
+      "top_product_sales": 8
+    },
+    {
+      "id": 3,
+      "name": "Jane Smith",
+      "employee_id": "EMP002",
+      "total_sales": 12,
+      "total_revenue": 5200000.00,
+      "average_transaction": 433333.33,
+      "commission_rate": 5.50,
+      "commission_earned": 286000.00,
+      "top_product": "Non-Stick Frying Pan 30cm",
+      "top_product_sales": 6
+    }
+  ]
+}
+\`\`\`
+
+---
+
+### 6. NOTIFICATIONS ENDPOINTS
+
+#### 6.1 List User Notifications
+
+**Endpoint:** `GET /api/notifications/`
+
+**Query Parameters:**
+\`\`\`
+?is_read=false
+?type=warning
+?ordering=-created_at
+\`\`\`
+
+**Response:**
+\`\`\`json
+{
+  "count": 12,
+  "results": [
+    {
+      "id": 1,
+      "title": "Low Stock Alert",
+      "message": "Ceramic Knife Set is running low (8 units remaining)",
+      "type": "warning",
+      "is_read": false,
+      "action_url": "/admin/inventory",
+      "created_at": "2024-01-25T16:30:00Z"
+    },
+    {
+      "id": 2,
+      "title": "Sale Completed",
+      "message": "Sale #RCP-20240125-0001 completed successfully for TZS 385,000.00",
+      "type": "success",
+      "is_read": false,
+      "action_url": "/admin/sales/1",
+      "created_at": "2024-01-25T15:32:00Z"
+    },
+    {
+      "id": 3,
+      "title": "New User Created",
+      "message": "New seller account created: Jane Smith (jane@example.com)",
+      "type": "info",
+      "is_read": true,
+      "action_url": "/admin/users/3",
+      "created_at": "2024-01-25T14:15:00Z"
+    }
+  ]
+}
+\`\`\`
+
+#### 6.2 Mark Notification as Read
+
+**Endpoint:** `PUT /api/notifications/1/read/`
+
+**Response:**
+\`\`\`json
+{
+  "id": 1,
+  "title": "Low Stock Alert",
+  "message": "Ceramic Knife Set is running low (8 units remaining)",
+  "is_read": true
+}
+\`\`\`
+
+#### 6.3 Mark All Notifications as Read
+
+**Endpoint:** `PUT /api/notifications/mark_all_read/`
+
+**Response:**
+\`\`\`json
+{
+  "message": "All notifications marked as read",
+  "count": 5
+}
+\`\`\`
+
+#### 6.4 Create Notification (Admin Only)
+
+**Endpoint:** `POST /api/notifications/`
+
+**Request Body:**
+\`\`\`json
+{
+  "user": 2,
+  "title": "System Maintenance",
+  "message": "System maintenance scheduled for tonight at 10 PM",
+  "type": "info",
+  "action_url": "/announcements"
+}
+\`\`\`
+
+#### 6.5 Delete Notification
+
+**Endpoint:** `DELETE /api/notifications/1/`
+
+**Response:** 204 No Content
+
+---
+
+## Testing Workflow
+
+### Recommended Testing Order
+
+1. **Authentication Flow**
+   - Login with admin credentials
+   - Copy the access token
+   - Use token in subsequent requests
+
+2. **Setup Categories**
+   - Create base categories (Cookware, Baking, Cutlery, etc.)
+
+3. **Add Products**
+   - Create products in each category
+   - Upload product images
+   - Verify product analytics
+
+4. **Create Sellers**
+   - Create seller accounts
+   - Verify seller can view products
+
+5. **Process Sales**
+   - Create sales as seller
+   - Complete sales with payment
+   - Verify inventory is updated
+
+6. **Generate Reports**
+   - View dashboard stats
+   - Review sales reports
+   - Check inventory reports
+
+7. **Test Notifications**
+   - View system notifications
+   - Mark notifications as read
+
+### Sample Testing Sequence
+
+\`\`\`bash
+# 1. Login
+POST http://localhost:8000/api/auth/login/
+# Response contains: access token
+
+# 2. Create Category
+POST http://localhost:8000/api/categories/
+Authorization: Bearer {access_token}
+
+# 3. Create Product
+POST http://localhost:8000/api/products/
+Authorization: Bearer {access_token}
+
+# 4. Create Sale
+POST http://localhost:8000/api/sales/
+Authorization: Bearer {access_token}
+
+# 5. Complete Sale
+POST http://localhost:8000/api/sales/1/complete/
+Authorization: Bearer {access_token}
+
+# 6. View Dashboard
+GET http://localhost:8000/api/reports/dashboard/
+Authorization: Bearer {access_token}
+\`\`\`
+
+---
+
+## Error Handling
+
+### Common HTTP Status Codes
+
+| Code | Meaning | Example |
+|------|---------|---------|
+| 200 | OK | Request successful |
+| 201 | Created | Resource successfully created |
+| 204 | No Content | Successful deletion |
+| 400 | Bad Request | Invalid data in request |
+| 401 | Unauthorized | Missing/invalid token |
+| 403 | Forbidden | User doesn't have permission |
+| 404 | Not Found | Resource not found |
+| 500 | Server Error | Server error |
+
+### Example Error Responses
+
+**401 - Invalid Credentials:**
+\`\`\`json
+{
+  "detail": "No active account found with the given credentials"
+}
+\`\`\`
+
+**403 - Permission Denied:**
+\`\`\`json
+{
+  "detail": "You do not have permission to perform this action."
+}
+\`\`\`
+
+**400 - Validation Error:**
+\`\`\`json
+{
+  "name": [
+    "This field may not be blank."
+  ],
+  "price": [
+    "Ensure this value is greater than or equal to 0."
+  ]
+}
+\`\`\`
+
+**404 - Not Found:**
+\`\`\`json
+{
+  "detail": "Not found."
+}
+\`\`\`
+
+---
+
+## Postman Environment Setup
+
+### Setting Up Environment Variables
+
+1. **Create new Environment**
+   - Click "Environments" in Postman
+   - Click "+" to create new environment
+   - Name it "KitchenWare Development"
+
+2. **Add Variables**
+
+| Variable | Initial Value | Current Value |
+|----------|---------------|---------------|
+| base_url | http://localhost:8000 | http://localhost:8000 |
+| access_token | (empty) | (empty) |
+| refresh_token | (empty) | (empty) |
+| admin_email | admin@kitchenware.co.tz | admin@kitchenware.co.tz |
+| admin_password | YourSecurePassword123 | YourSecurePassword123 |
+| seller_email | seller1@kitchenware.co.tz | seller1@kitchenware.co.tz |
+| seller_password | YourSecurePassword123 | YourSecurePassword123 |
+
+3. **Auto-Update Token (Pre-request Script)**
+
+In the Login request, go to "Tests" tab and add:
+
+\`\`\`javascript
+if (pm.response.code === 200) {
+    var jsonData = pm.response.json();
+    pm.environment.set("access_token", jsonData.access);
+    pm.environment.set("refresh_token", jsonData.refresh);
+    console.log("Access token saved to environment");
+}
+\`\`\`
+
+4. **Use Variables in Requests**
+
+Authorization Header:
+\`\`\`
+Bearer {{access_token}}
+\`\`\`
+
+In request body:
+\`\`\`json
+{
+  "email": "{{admin_email}}",
+  "password": "{{admin_password}}"
+}
+\`\`\`
+
+---
+
+## Additional Tips
+
+### Performance Testing
+- Test with large datasets
+- Check response times
+- Monitor database queries
+
+### Security Testing
+- Test role-based access control
+- Verify token expiration
+- Test input validation
+
+### Edge Cases
+- Test with empty search results
+- Test pagination limits
+- Test with special characters in data
+
+### API Documentation
+Access the interactive API documentation:
+- **Swagger UI**: http://localhost:8000/api/swagger/
+- **ReDoc**: http://localhost:8000/api/redoc/
+- **Schema**: http://localhost:8000/api/schema/
+
+---
+
+## Quick Reference Commands
+
+\`\`\`bash
+# Start development server
+python manage.py runserver
+
+# Create migrations
+python manage.py makemigrations
+
+# Apply migrations
+python manage.py migrate
+
+# Create superuser
+python manage.py createsuperuser
+
+# Load sample data
+python manage.py loaddata initial_categories.json
+
+# Run tests
+python manage.py test
+
+# Collect static files (production)
+python manage.py collectstatic
+
+# Open Django shell
+python manage.py shell
+
+# Flush database
+python manage.py flush
+\`\`\`
+
+---
+
+**Last Updated:** January 25, 2024  
+**API Version:** 1.0.0  
+**Status:** Production Ready
