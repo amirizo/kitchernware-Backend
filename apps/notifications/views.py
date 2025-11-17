@@ -2,6 +2,7 @@ from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.utils import timezone
+from django_filters.rest_framework import DjangoFilterBackend
 from .models import Notification
 from .serializers import NotificationSerializer
 from apps.core.permissions import IsAdminUser
@@ -10,6 +11,8 @@ from apps.core.permissions import IsAdminUser
 class NotificationViewSet(viewsets.ModelViewSet):
     serializer_class = NotificationSerializer
     permission_classes = [permissions.IsAuthenticated]
+    filter_backends = [DjangoFilterBackend]
+    filterset_fields = ['is_read', 'type']
 
     def get_queryset(self):
         user = self.request.user
@@ -25,12 +28,12 @@ class NotificationViewSet(viewsets.ModelViewSet):
         return [permission() for permission in permission_classes]
 
     def create(self, request, *args, **kwargs):
-        data = request.data
         if request.user.role != 'admin':
             return Response({'error': 'Only admins can create notifications'}, status=status.HTTP_403_FORBIDDEN)
 
-        notification = Notification.objects.create(**data)
-        serializer = self.get_serializer(notification)
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
     @action(detail=True, methods=['put'])
@@ -44,8 +47,9 @@ class NotificationViewSet(viewsets.ModelViewSet):
     @action(detail=False, methods=['put'])
     def mark_all_as_read(self, request):
         notifications = self.get_queryset().filter(is_read=False)
+        count = notifications.count()
         notifications.update(is_read=True, read_at=timezone.now())
-        return Response({'message': f'{notifications.count()} notifications marked as read'})
+        return Response({'message': f'{count} notifications marked as read'})
 
     @action(detail=False, methods=['get'])
     def unread_count(self, request):

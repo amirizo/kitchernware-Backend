@@ -813,25 +813,65 @@ Content-Type: application/json
 
 **Endpoint:** `POST /api/sales/`
 
+**Authentication Required:** Bearer token (seller or admin role)
+
+**Required Fields:** 
+- `subtotal` (decimal): Total before tax and discount
+- `total` (decimal): Final total amount
+- `items` (array): List of sale items with product, quantity, and pricing
+
+**Auto-populated Fields:**
+- `seller`: Automatically set from authenticated user
+- `receipt_number`: Auto-generated (format: RCP-YYYYMMDD-XXXXX)
+- `status`: Defaults to 'pending'
+
 **Request Body:**
 \`\`\`json
 {
   "customer_name": "Hassan Ahmed",
   "customer_phone": "+255654321098",
-  "discount": 0.00,
+  "subtotal": 335000.00,
+  "tax": 33500.00,
+  "discount": 10000.00,
+  "total": 358500.00,
+  "payment_method": "cash",
   "notes": "Regular customer",
   "items": [
     {
       "product": 1,
       "quantity": 2,
       "unit_price": 125000.00,
-      "discount": 0.00
+      "discount": 0.00,
+      "total_price": 250000.00
     },
     {
       "product": 2,
       "quantity": 1,
       "unit_price": 85000.00,
-      "discount": 10000.00
+      "discount": 10000.00,
+      "total_price": 75000.00
+    }
+  ]
+}
+\`\`\`
+
+**Simple Test Example (Minimal Required Fields):**
+\`\`\`json
+{
+  "customer_name": "Test Customer",
+  "customer_phone": "+255700000000",
+  "subtotal": 125000.00,
+  "tax": 12500.00,
+  "discount": 0.00,
+  "total": 137500.00,
+  "payment_method": "cash",
+  "items": [
+    {
+      "product": 1,
+      "quantity": 1,
+      "unit_price": 125000.00,
+      "discount": 0.00,
+      "total_price": 125000.00
     }
   ]
 }
@@ -966,10 +1006,72 @@ Content-Type: application/json
 
 **Endpoint:** `PUT /api/sales/1/`
 
-**Request Body:**
+**Authentication Required:** Bearer token (seller or admin role)
+
+**Note:** Sellers can only update their own sales. Admins can update any sale.
+
+**Request Body (Status Update):**
 \`\`\`json
 {
   "status": "completed"
+}
+\`\`\`
+
+**Request Body (Full Update):**
+\`\`\`json
+{
+  "customer_name": "Hassan Ahmed Updated",
+  "customer_phone": "+255654321099",
+  "subtotal": 350000.00,
+  "tax": 35000.00,
+  "discount": 5000.00,
+  "total": 380000.00,
+  "payment_method": "card",
+  "cash_received": 380000.00,
+  "change_amount": 0.00,
+  "status": "completed",
+  "notes": "Customer requested receipt by email"
+}
+\`\`\`
+
+**Response (200):**
+\`\`\`json
+{
+  "id": 1,
+  "seller": {
+    "id": 2,
+    "name": "John Doe"
+  },
+  "customer_name": "Hassan Ahmed Updated",
+  "customer_phone": "+255654321099",
+  "receipt_number": "RCP-20240125-0001",
+  "subtotal": 350000.00,
+  "tax": 35000.00,
+  "discount": 5000.00,
+  "total": 380000.00,
+  "payment_method": "card",
+  "cash_received": 380000.00,
+  "change_amount": 0.00,
+  "status": "completed",
+  "notes": "Customer requested receipt by email",
+  "items_count": 3,
+  "created_at": "2024-01-25T15:30:00Z",
+  "updated_at": "2024-01-25T16:45:00Z"
+}
+\`\`\`
+
+**Response (403 - Permission Denied):**
+\`\`\`json
+{
+  "detail": "You can only update your own sales."
+}
+\`\`\`
+
+**Response (400 - Validation Error):**
+\`\`\`json
+{
+  "status": ["Select a valid choice. 'invalid_status' is not one of the available choices."],
+  "total": ["Ensure this value is greater than 0."]
 }
 \`\`\`
 
@@ -1326,6 +1428,52 @@ Authorization: Bearer {access_token}
 GET http://localhost:8000/api/reports/dashboard/
 Authorization: Bearer {access_token}
 \`\`\`
+
+---
+
+## Common Sales API Issues & Solutions
+
+### Issue: Required Field Errors
+**Error:**
+```json
+{
+    "subtotal": ["This field is required."],
+    "total": ["This field is required."],
+    "receipt_number": ["This field is required."],
+    "seller": ["This field is required."]
+}
+```
+
+**Solution:**
+- Ensure `subtotal` and `total` are included in request body
+- `receipt_number` and `seller` are auto-populated - remove them from request body
+- Make sure you're authenticated (Bearer token required)
+
+### Issue: Authentication Error
+**Error:**
+```json
+{
+    "detail": "Authentication credentials were not provided."
+}
+```
+
+**Solution:**
+- Add Authorization header: `Bearer {your_access_token}`
+- Ensure token hasn't expired (refresh if needed)
+
+### Issue: Product Not Found
+**Error:**
+```json
+{
+    "items": [
+        {"product": ["Invalid pk \"999\" - object does not exist."]}
+    ]
+}
+```
+
+**Solution:**
+- Verify product ID exists: `GET /api/products/{id}/`
+- Check if product is active: `is_active: true`
 
 ---
 
