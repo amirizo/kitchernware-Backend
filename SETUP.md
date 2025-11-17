@@ -99,7 +99,12 @@ http://localhost:8000
 **Response (Error - 401):**
 \`\`\`json
 {
-  "detail": "No active account found with the given credentials"
+  "success": false,
+  "status_code": 401,
+  "error": {
+    "code": "AUTHENTICATION_REQUIRED",
+    "message": "No active account found with the given credentials"
+  }
 }
 \`\`\`
 
@@ -1063,15 +1068,28 @@ Content-Type: application/json
 **Response (403 - Permission Denied):**
 \`\`\`json
 {
-  "detail": "You can only update your own sales."
+  "success": false,
+  "status_code": 403,
+  "error": {
+    "code": "PERMISSION_DENIED",
+    "message": "You can only update your own sales."
+  }
 }
 \`\`\`
 
 **Response (400 - Validation Error):**
 \`\`\`json
 {
-  "status": ["Select a valid choice. 'invalid_status' is not one of the available choices."],
-  "total": ["Ensure this value is greater than 0."]
+  "success": false,
+  "status_code": 400,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Validation failed for one or more fields",
+    "field_errors": {
+      "status": ["Select a valid choice. 'invalid_status' is not one of the available choices."],
+      "total": ["Ensure this value is greater than 0."]
+    }
+  }
 }
 \`\`\`
 
@@ -1453,7 +1471,12 @@ Authorization: Bearer {access_token}
 **Error:**
 ```json
 {
-    "detail": "Authentication credentials were not provided."
+  "success": false,
+  "status_code": 401,
+  "error": {
+    "code": "AUTHENTICATION_REQUIRED",
+    "message": "Authentication credentials were not provided."
+  }
 }
 ```
 
@@ -1479,7 +1502,193 @@ Authorization: Bearer {access_token}
 
 ## Error Handling
 
-### Common HTTP Status Codes
+## Error Handling
+
+### Standard Error Response Format
+
+All API errors follow a consistent format to make client-side error handling easier:
+
+\`\`\`json
+{
+  "success": false,
+  "status_code": 400,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Validation failed for one or more fields",
+    "field_errors": {
+      "email": ["This field is required."],
+      "password": ["This field may not be blank."]
+    }
+  }
+}
+\`\`\`
+
+### Error Response Structure
+
+| Field | Type | Description |
+|-------|------|-------------|
+| `success` | boolean | Always `false` for errors |
+| `status_code` | integer | HTTP status code |
+| `error.code` | string | Error code for programmatic handling |
+| `error.message` | string | Human-readable error message |
+| `error.field_errors` | object | Field-specific validation errors (when applicable) |
+
+### Common Error Codes and Status Codes
+
+| Status | Code | Meaning | Example |
+|--------|------|---------|---------|
+| 400 | `VALIDATION_ERROR` | Request data validation failed | Invalid field values |
+| 401 | `AUTHENTICATION_REQUIRED` | Missing or invalid authentication | No token provided |
+| 403 | `PERMISSION_DENIED` | User lacks required permissions | Non-admin accessing admin endpoint |
+| 404 | `NOT_FOUND` | Resource not found | Requested resource doesn't exist |
+| 405 | `METHOD_NOT_ALLOWED` | HTTP method not allowed | Using POST on GET-only endpoint |
+| 409 | `CONFLICT` | Resource conflict | Duplicate username/email |
+| 429 | `RATE_LIMIT_EXCEEDED` | Too many requests | API rate limit exceeded |
+
+---
+
+#### Example Error Responses
+
+#### 400 - Validation Error (Field Validation)
+\`\`\`json
+{
+  "success": false,
+  "status_code": 400,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Validation failed for one or more fields",
+    "field_errors": {
+      "email": ["Enter a valid email address."],
+      "password": ["This field may not be blank."],
+      "price": ["Ensure this value is greater than 0."]
+    }
+  }
+}
+\`\`\`
+
+#### 400 - Validation Error (General)
+\`\`\`json
+{
+  "success": false,
+  "status_code": 400,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Cannot delete category with existing products"
+  }
+}
+\`\`\`
+
+#### 401 - Authentication Required
+\`\`\`json
+{
+  "success": false,
+  "status_code": 401,
+  "error": {
+    "code": "AUTHENTICATION_REQUIRED",
+    "message": "Authentication credentials were not provided."
+  }
+}
+\`\`\`
+
+#### 401 - Invalid Credentials
+\`\`\`json
+{
+  "success": false,
+  "status_code": 401,
+  "error": {
+    "code": "AUTHENTICATION_REQUIRED",
+    "message": "No active account found with the given credentials"
+  }
+}
+\`\`\`
+
+#### 401 - Token Expired
+\`\`\`json
+{
+  "success": false,
+  "status_code": 401,
+  "error": {
+    "code": "AUTHENTICATION_REQUIRED",
+    "message": "Given token not valid for any token type"
+  }
+}
+\`\`\`
+
+#### 403 - Permission Denied
+\`\`\`json
+{
+  "success": false,
+  "status_code": 403,
+  "error": {
+    "code": "PERMISSION_DENIED",
+    "message": "You do not have permission to perform this action."
+  }
+}
+\`\`\`
+
+#### 403 - Role-Based Access Denied
+\`\`\`json
+{
+  "success": false,
+  "status_code": 403,
+  "error": {
+    "code": "PERMISSION_DENIED",
+    "message": "Only admins can create notifications"
+  }
+}
+\`\`\`
+
+#### 404 - Resource Not Found
+\`\`\`json
+{
+  "success": false,
+  "status_code": 404,
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Not found."
+  }
+}
+\`\`\`
+
+#### 405 - Method Not Allowed
+\`\`\`json
+{
+  "success": false,
+  "status_code": 405,
+  "error": {
+    "code": "METHOD_NOT_ALLOWED",
+    "message": "Method 'POST' not allowed."
+  }
+}
+\`\`\`
+
+#### 409 - Resource Conflict
+\`\`\`json
+{
+  "success": false,
+  "status_code": 409,
+  "error": {
+    "code": "CONFLICT",
+    "message": "User with this email already exists."
+  }
+}
+\`\`\`
+
+#### 429 - Rate Limit Exceeded
+\`\`\`json
+{
+  "success": false,
+  "status_code": 429,
+  "error": {
+    "code": "RATE_LIMIT_EXCEEDED",
+    "message": "Request was throttled. Expected available in 60 seconds"
+  }
+}
+\`\`\`
+
+---
+
+## Common HTTP Status Codes
 
 | Code | Meaning | Example |
 |------|---------|---------|
@@ -1497,33 +1706,242 @@ Authorization: Bearer {access_token}
 **401 - Invalid Credentials:**
 \`\`\`json
 {
-  "detail": "No active account found with the given credentials"
+  "success": false,
+  "status_code": 401,
+  "error": {
+    "code": "AUTHENTICATION_REQUIRED",
+    "message": "No active account found with the given credentials"
+  }
 }
 \`\`\`
 
 **403 - Permission Denied:**
 \`\`\`json
 {
-  "detail": "You do not have permission to perform this action."
+  "success": false,
+  "status_code": 403,
+  "error": {
+    "code": "PERMISSION_DENIED",
+    "message": "You do not have permission to perform this action."
+  }
 }
 \`\`\`
 
 **400 - Validation Error:**
 \`\`\`json
 {
-  "name": [
-    "This field may not be blank."
-  ],
-  "price": [
-    "Ensure this value is greater than or equal to 0."
-  ]
+  "success": false,
+  "status_code": 400,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Validation failed for one or more fields",
+    "field_errors": {
+      "name": ["This field may not be blank."],
+      "price": ["Ensure this value is greater than or equal to 0."]
+    }
+  }
 }
 \`\`\`
 
 **404 - Not Found:**
 \`\`\`json
 {
-  "detail": "Not found."
+  "success": false,
+  "status_code": 404,
+  "error": {
+    "code": "NOT_FOUND",
+    "message": "Not found."
+  }
+}
+\`\`\`
+
+---
+
+## Client-Side Error Handling
+
+### JavaScript/TypeScript Example
+
+\`\`\`javascript
+// Example function to handle API responses
+async function handleApiResponse(response) {
+  const data = await response.json();
+  
+  if (!response.ok) {
+    // Handle different error types based on error code
+    switch (data.error.code) {
+      case 'AUTHENTICATION_REQUIRED':
+        // Redirect to login or refresh token
+        window.location.href = '/login';
+        break;
+        
+      case 'PERMISSION_DENIED':
+        // Show permission denied message
+        showError('You do not have permission to perform this action');
+        break;
+        
+      case 'VALIDATION_ERROR':
+        // Handle field validation errors
+        if (data.error.field_errors) {
+          displayFieldErrors(data.error.field_errors);
+        } else {
+          showError(data.error.message);
+        }
+        break;
+        
+      case 'NOT_FOUND':
+        // Handle resource not found
+        showError('The requested resource was not found');
+        break;
+        
+      default:
+        // Handle other errors
+        showError(data.error.message || 'An error occurred');
+    }
+    
+    throw new Error(data.error.message);
+  }
+  
+  return data;
+}
+
+// Example usage
+try {
+  const response = await fetch('/api/products/', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      'Authorization': \`Bearer \${accessToken}\`
+    },
+    body: JSON.stringify(productData)
+  });
+  
+  const result = await handleApiResponse(response);
+  console.log('Success:', result);
+  
+} catch (error) {
+  console.error('API Error:', error.message);
+}
+\`\`\`
+
+### Python Example (using requests)
+
+\`\`\`python
+import requests
+
+class APIError(Exception):
+    pass
+
+class AuthenticationError(APIError):
+    pass
+
+class ValidationError(APIError):
+    def __init__(self, message, field_errors=None):
+        super().__init__(message)
+        self.field_errors = field_errors or {}
+
+class NotFoundError(APIError):
+    pass
+
+def handle_api_response(response):
+    """Handle API response and errors"""
+    data = response.json()
+    
+    if not response.ok:
+        error_code = data.get('error', {}).get('code', 'UNKNOWN_ERROR')
+        error_message = data.get('error', {}).get('message', 'An error occurred')
+        
+        if error_code == 'AUTHENTICATION_REQUIRED':
+            raise AuthenticationError(error_message)
+        elif error_code == 'PERMISSION_DENIED':
+            raise PermissionError(error_message)
+        elif error_code == 'VALIDATION_ERROR':
+            field_errors = data.get('error', {}).get('field_errors', {})
+            raise ValidationError(error_message, field_errors)
+        elif error_code == 'NOT_FOUND':
+            raise NotFoundError(error_message)
+        else:
+            raise APIError(error_message)
+    
+    return data
+
+# Example usage
+try:
+    response = requests.post(
+        'http://localhost:8000/api/products/',
+        json=product_data,
+        headers={'Authorization': f'Bearer {access_token}'}
+    )
+    
+    result = handle_api_response(response)
+    print('Success:', result)
+    
+except AuthenticationError:
+    # Handle authentication error - refresh token or redirect to login
+    print('Authentication required')
+except ValidationError as e:
+    # Handle validation errors
+    print('Validation errors:', e.field_errors)
+except NotFoundError:
+    # Handle not found
+    print('Resource not found')
+except Exception as e:
+    print('Error:', str(e))
+\`\`\`
+
+### Error Handling Best Practices
+
+1. **Always check the `success` field** - It's `false` for all errors
+2. **Use the `error.code` field** - For programmatic error handling
+3. **Display `error.message`** - Human-readable error messages for users
+4. **Handle `field_errors`** - Show validation errors next to form fields
+5. **Implement retry logic** - For transient errors (429, 500, 503)
+6. **Log errors properly** - Include context for debugging
+7. **Graceful degradation** - Handle network errors and timeouts
+8. **User feedback** - Provide clear error messages to users
+
+### Common Error Handling Patterns
+
+#### Form Validation Errors
+\`\`\`javascript
+function displayFieldErrors(fieldErrors) {
+  // Clear previous errors
+  document.querySelectorAll('.error-message').forEach(el => el.remove());
+  
+  // Display new errors
+  Object.keys(fieldErrors).forEach(field => {
+    const fieldElement = document.querySelector(\`[name="\${field}"]\`);
+    if (fieldElement) {
+      const errorDiv = document.createElement('div');
+      errorDiv.className = 'error-message text-red-500 text-sm mt-1';
+      errorDiv.textContent = fieldErrors[field].join(', ');
+      fieldElement.parentNode.appendChild(errorDiv);
+    }
+  });
+}
+\`\`\`
+
+#### Token Refresh Logic
+\`\`\`javascript
+async function refreshAccessToken() {
+  try {
+    const response = await fetch('/api/auth/refresh/', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refresh: localStorage.getItem('refreshToken') })
+    });
+    
+    if (response.ok) {
+      const data = await response.json();
+      localStorage.setItem('accessToken', data.access);
+      return data.access;
+    } else {
+      // Refresh token expired, redirect to login
+      window.location.href = '/login';
+    }
+  } catch (error) {
+    console.error('Token refresh failed:', error);
+    window.location.href = '/login';
+  }
 }
 \`\`\`
 
