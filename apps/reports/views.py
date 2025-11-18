@@ -126,9 +126,12 @@ def sales_report(request):
         }
     }
 
-    # Handle export
+    # Handle export - CSV only
     if export_format:
-        return _export_sales_data(sales, export_format, report)
+        if export_format.lower() == 'csv':
+            return _export_sales_data(sales, export_format, report)
+        else:
+            return Response({'error': 'Only CSV export format is supported.'}, status=400)
     
     return Response(report)
 
@@ -152,7 +155,7 @@ def seller_performance(request):
         total_items_sold = sum([item.quantity for sale in sales for item in sale.items.all()])
         total_commission = 0
         if seller.commission_rate and total_revenue:
-            total_commission = float(total_revenue * seller.commission_rate / 100)
+            total_commission = float(total_revenue * float(seller.commission_rate) / 100)
         
         # Performance scores (simple scoring system)
         performance_score = (total_revenue * 0.4) + (total_sales * 0.3) + (avg_sale * 0.3)
@@ -198,9 +201,12 @@ def seller_performance(request):
         'sellers': sellers_data
     }
 
-    # Handle export
+    # Handle export - CSV only
     if export_format:
-        return _export_seller_performance(sellers_data, export_format, performance_summary)
+        if export_format.lower() == 'csv':
+            return _export_seller_performance(sellers_data, export_format, performance_summary)
+        else:
+            return Response({'error': 'Only CSV export format is supported.'}, status=400)
     
     return Response(result)
 
@@ -271,9 +277,12 @@ def inventory_report(request):
         'top_value_products': top_value_products
     }
     
-    # Handle export
+    # Handle export - CSV only
     if export_format:
-        return _export_inventory_report(products, export_format, report)
+        if export_format.lower() == 'csv':
+            return _export_inventory_report(products, export_format, report)
+        else:
+            return Response({'error': 'Only CSV export format is supported.'}, status=400)
     
     return Response(report)
 
@@ -282,7 +291,6 @@ def inventory_report(request):
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def export_sales_report(request):
     """Export sales report as CSV"""
-    format_type = request.query_params.get('format', 'csv').lower()
     start_date = request.query_params.get('start_date')
     end_date = request.query_params.get('end_date')
     
@@ -303,12 +311,7 @@ def export_sales_report(request):
         except ValueError:
             return Response({'error': 'Invalid end_date format. Use ISO format.'}, status=400)
     
-    if format_type == 'csv':
-        return _export_sales_csv(sales)
-    elif format_type == 'json':
-        return _export_sales_json(sales)
-    else:
-        return Response({'error': 'Unsupported format. Use csv or json.'}, status=400)
+    return _export_sales_csv(sales)
 
 
 def _export_sales_csv(sales):
@@ -346,62 +349,12 @@ def _export_sales_csv(sales):
     return response
 
 
-def _export_sales_json(sales):
-    """Export sales as JSON"""
-    data = []
-    for sale in sales:
-        sale_data = {
-            'receipt_number': sale.receipt_number,
-            'date': sale.created_at.isoformat(),
-            'seller': {
-                'id': sale.seller.id,
-                'name': sale.seller.get_full_name(),
-                'email': sale.seller.email
-            },
-            'customer': {
-                'name': sale.customer_name,
-                'phone': sale.customer_phone
-            },
-            'subtotal': float(sale.subtotal),
-            'tax': float(sale.tax),
-            'discount': float(sale.discount),
-            'total': float(sale.total),
-            'payment_method': sale.payment_method,
-            'status': sale.status,
-            'notes': sale.notes,
-            'items': [
-                {
-                    'product_name': item.product.name,
-                    'product_sku': item.product.sku,
-                    'quantity': item.quantity,
-                    'unit_price': float(item.unit_price),
-                    'total_price': float(item.total_price),
-                    'discount': float(item.discount)
-                }
-                for item in sale.items.all()
-            ]
-        }
-        data.append(sale_data)
-    
-    response = HttpResponse(json.dumps(data, indent=2), content_type='application/json')
-    response['Content-Disposition'] = f'attachment; filename="sales_report_{timezone.now().strftime("%Y%m%d_%H%M")}.json"'
-    return response
-
-
 @api_view(['GET'])
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def export_products_report(request):
     """Export products/inventory report as CSV"""
-    format_type = request.query_params.get('format', 'csv').lower()
-    
     products = Product.objects.select_related('category').all()
-    
-    if format_type == 'csv':
-        return _export_products_csv(products)
-    elif format_type == 'json':
-        return _export_products_json(products)
-    else:
-        return Response({'error': 'Unsupported format. Use csv or json.'}, status=400)
+    return _export_products_csv(products)
 
 
 def _export_products_csv(products):
@@ -445,59 +398,17 @@ def _export_products_csv(products):
     return response
 
 
-def _export_products_json(products):
-    """Export products as JSON"""
-    data = []
-    for product in products:
-        stock_status = 'out_of_stock' if product.stock == 0 else ('low_stock' if product.stock <= product.min_stock else 'in_stock')
-        
-        product_data = {
-            'sku': product.sku,
-            'name': product.name,
-            'description': product.description,
-            'category': {
-                'id': product.category.id if product.category else None,
-                'name': product.category.name if product.category else None
-            },
-            'price': float(product.price),
-            'cost_price': float(product.cost_price),
-            'stock': product.stock,
-            'min_stock': product.min_stock,
-            'unit': product.unit,
-            'brand': product.brand,
-            'supplier': product.supplier,
-            'material': product.material,
-            'weight': float(product.weight) if product.weight else None,
-            'profit_margin': product.profit_margin if hasattr(product, 'profit_margin') else None,
-            'stock_status': stock_status,
-            'inventory_value': float(product.price * product.stock),
-            'created_at': product.created_at.isoformat(),
-            'is_active': product.is_active
-        }
-        data.append(product_data)
-    
-    response = HttpResponse(json.dumps(data, indent=2), content_type='application/json')
-    response['Content-Disposition'] = f'attachment; filename="products_report_{timezone.now().strftime("%Y%m%d_%H%M")}.json"'
-    return response
-
-
 @api_view(['GET'])
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def export_users_report(request):
     """Export users report as CSV"""
-    format_type = request.query_params.get('format', 'csv').lower()
     role_filter = request.query_params.get('role')
     
     users = User.objects.all()
     if role_filter:
         users = users.filter(role=role_filter)
     
-    if format_type == 'csv':
-        return _export_users_csv(users)
-    elif format_type == 'json':
-        return _export_users_json(users)
-    else:
-        return Response({'error': 'Unsupported format. Use csv or json.'}, status=400)
+    return _export_users_csv(users)
 
 
 def _export_users_csv(users):
@@ -536,253 +447,141 @@ def _export_users_csv(users):
     return response
 
 
-def _export_users_json(users):
-    """Export users as JSON"""
-    data = []
-    for user in users:
-        # Calculate sales data for sellers
-        sales_data = None
-        if user.role == 'seller':
-            sales = Sale.objects.filter(seller=user, status='completed')
-            sales_data = {
-                'total_sales': sales.count(),
-                'total_revenue': float(sales.aggregate(total=Sum('total'))['total'] or 0),
-                'average_sale': float(sales.aggregate(avg=Avg('total'))['avg'] or 0)
-            }
-        
-        user_data = {
-            'id': user.id,
-            'username': user.username,
-            'email': user.email,
-            'first_name': user.first_name,
-            'last_name': user.last_name,
-            'full_name': user.get_full_name(),
-            'role': user.role,
-            'phone': user.phone,
-            'address': user.address,
-            'employee_id': user.employee_id,
-            'department': user.department,
-            'salary': float(user.salary) if user.salary else None,
-            'commission_rate': float(user.commission_rate) if user.commission_rate else None,
-            'is_active': user.is_active,
-            'date_joined': user.date_joined.isoformat(),
-            'last_login': user.last_login.isoformat() if user.last_login else None,
-            'sales_performance': sales_data
-        }
-        data.append(user_data)
+def _export_sales_data(sales, format_type, report_data):
+    """Export sales data with summary - CSV only"""
+    if format_type.lower() != 'csv':
+        return Response({'error': 'Only CSV export format is supported.'}, status=400)
     
-    response = HttpResponse(json.dumps(data, indent=2), content_type='application/json')
-    response['Content-Disposition'] = f'attachment; filename="users_report_{timezone.now().strftime("%Y%m%d_%H%M")}.json"'
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="sales_report_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
+    
+    writer = csv.writer(response)
+    
+    # Write summary header
+    writer.writerow(['SALES REPORT SUMMARY'])
+    writer.writerow(['Total Sales', report_data['summary']['total_sales']])
+    writer.writerow(['Total Revenue', f"TZS {report_data['summary']['total_revenue']:,.2f}"])
+    writer.writerow(['Average Sale', f"TZS {report_data['summary']['average_sale']:,.2f}"])
+    writer.writerow(['Total Items Sold', report_data['summary']['total_items_sold']])
+    writer.writerow([])  # Empty row
+    
+    # Write detailed data header
+    writer.writerow(['DETAILED SALES DATA'])
+    writer.writerow([
+        'Receipt Number', 'Date', 'Seller', 'Customer', 'Customer Phone',
+        'Subtotal', 'Tax', 'Discount', 'Total', 'Payment Method', 'Status', 'Items Count'
+    ])
+    
+    # Write sales data
+    for sale in sales.select_related('seller').prefetch_related('items'):
+        writer.writerow([
+            sale.receipt_number,
+            sale.created_at.strftime('%Y-%m-%d %H:%M:%S'),
+            sale.seller.get_full_name(),
+            sale.customer_name or 'N/A',
+            sale.customer_phone or 'N/A',
+            str(sale.subtotal),
+            str(sale.tax),
+            str(sale.discount),
+            str(sale.total),
+            sale.payment_method,
+            sale.status,
+            sale.items.count()
+        ])
+    
     return response
 
 
-def _export_sales_data(sales, format_type, report_data):
-    """Export sales data with summary"""
-    if format_type.lower() == 'csv':
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="sales_report_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
-        
-        writer = csv.writer(response)
-        
-        # Write summary header
-        writer.writerow(['SALES REPORT SUMMARY'])
-        writer.writerow(['Total Sales', report_data['summary']['total_sales']])
-        writer.writerow(['Total Revenue', f"TZS {report_data['summary']['total_revenue']:,.2f}"])
-        writer.writerow(['Average Sale', f"TZS {report_data['summary']['average_sale']:,.2f}"])
-        writer.writerow(['Total Items Sold', report_data['summary']['total_items_sold']])
-        writer.writerow([])  # Empty row
-        
-        # Write detailed data header
-        writer.writerow(['DETAILED SALES DATA'])
-        writer.writerow([
-            'Receipt Number', 'Date', 'Seller', 'Customer', 'Customer Phone',
-            'Subtotal', 'Tax', 'Discount', 'Total', 'Payment Method', 'Status', 'Items Count'
-        ])
-        
-        # Write sales data
-        for sale in sales.select_related('seller').prefetch_related('items'):
-            writer.writerow([
-                sale.receipt_number,
-                sale.created_at.strftime('%Y-%m-%d %H:%M:%S'),
-                sale.seller.get_full_name(),
-                sale.customer_name or 'N/A',
-                sale.customer_phone or 'N/A',
-                str(sale.subtotal),
-                str(sale.tax),
-                str(sale.discount),
-                str(sale.total),
-                sale.payment_method,
-                sale.status,
-                sale.items.count()
-            ])
-        
-        return response
-    
-    elif format_type.lower() == 'json':
-        data = {
-            'summary': report_data['summary'],
-            'sales': []
-        }
-        
-        for sale in sales.select_related('seller').prefetch_related('items__product'):
-            data['sales'].append({
-                'receipt_number': sale.receipt_number,
-                'date': sale.created_at.isoformat(),
-                'seller': sale.seller.get_full_name(),
-                'customer': sale.customer_name,
-                'subtotal': float(sale.subtotal),
-                'tax': float(sale.tax),
-                'discount': float(sale.discount),
-                'total': float(sale.total),
-                'payment_method': sale.payment_method,
-                'status': sale.status,
-                'items': [
-                    {
-                        'product': item.product.name,
-                        'quantity': item.quantity,
-                        'unit_price': float(item.unit_price),
-                        'total_price': float(item.total_price)
-                    } for item in sale.items.all()
-                ]
-            })
-        
-        response = HttpResponse(json.dumps(data, indent=2), content_type='application/json')
-        response['Content-Disposition'] = f'attachment; filename="sales_report_{timezone.now().strftime("%Y%m%d_%H%M")}.json"'
-        return response
-    
-    else:
-        return Response({'error': 'Unsupported format. Use csv or json.'}, status=400)
-
-
 def _export_seller_performance(sellers_data, format_type, summary):
-    """Export seller performance data"""
-    if format_type.lower() == 'csv':
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="seller_performance_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
-        
-        writer = csv.writer(response)
-        
-        # Write summary
-        writer.writerow(['SELLER PERFORMANCE SUMMARY'])
-        writer.writerow(['Total Sellers', summary['total_sellers']])
-        writer.writerow(['Active Sellers', summary['active_sellers']])
-        writer.writerow(['Total Revenue Generated', f"TZS {summary['total_revenue_generated']:,.2f}"])
-        writer.writerow([])
-        
-        # Write headers
+    """Export seller performance data - CSV only"""
+    if format_type.lower() != 'csv':
+        return Response({'error': 'Only CSV export format is supported.'}, status=400)
+    
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="seller_performance_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
+    
+    writer = csv.writer(response)
+    
+    # Write summary
+    writer.writerow(['SELLER PERFORMANCE SUMMARY'])
+    writer.writerow(['Total Sellers', summary['total_sellers']])
+    writer.writerow(['Active Sellers', summary['active_sellers']])
+    writer.writerow(['Total Revenue Generated', f"TZS {summary['total_revenue_generated']:,.2f}"])
+    writer.writerow([])
+    
+    # Write headers
+    writer.writerow([
+        'Rank', 'Name', 'Employee ID', 'Email', 'Total Sales', 'Total Revenue',
+        'Average Sale', 'Items Sold', 'Commission Rate', 'Estimated Commission',
+        'Performance Score', 'Last Sale'
+    ])
+    
+    # Write data
+    for seller in sellers_data:
         writer.writerow([
-            'Rank', 'Name', 'Employee ID', 'Email', 'Total Sales', 'Total Revenue',
-            'Average Sale', 'Items Sold', 'Commission Rate', 'Estimated Commission',
-            'Performance Score', 'Last Sale'
+            seller['rank'],
+            seller['name'],
+            seller['employee_id'] or 'N/A',
+            seller['email'],
+            seller['total_sales'],
+            f"TZS {seller['total_revenue']:,.2f}",
+            f"TZS {seller['average_sale']:,.2f}",
+            seller['total_items_sold'],
+            f"{seller['commission_rate']:.2f}%",
+            f"TZS {seller['estimated_commission']:,.2f}",
+            f"{seller['performance_score']:,.2f}",
+            seller['last_sale'] or 'Never'
         ])
-        
-        # Write data
-        for seller in sellers_data:
-            writer.writerow([
-                seller['rank'],
-                seller['name'],
-                seller['employee_id'] or 'N/A',
-                seller['email'],
-                seller['total_sales'],
-                f"TZS {seller['total_revenue']:,.2f}",
-                f"TZS {seller['average_sale']:,.2f}",
-                seller['total_items_sold'],
-                f"{seller['commission_rate']:.2f}%",
-                f"TZS {seller['estimated_commission']:,.2f}",
-                f"{seller['performance_score']:,.2f}",
-                seller['last_sale'] or 'Never'
-            ])
-        
-        return response
     
-    elif format_type.lower() == 'json':
-        data = {
-            'summary': summary,
-            'sellers': sellers_data
-        }
-        
-        response = HttpResponse(json.dumps(data, indent=2), content_type='application/json')
-        response['Content-Disposition'] = f'attachment; filename="seller_performance_{timezone.now().strftime("%Y%m%d_%H%M")}.json"'
-        return response
-    
-    else:
-        return Response({'error': 'Unsupported format. Use csv or json.'}, status=400)
+    return response
 
 
 def _export_inventory_report(products, format_type, report_data):
-    """Export inventory data with financial metrics"""
-    if format_type.lower() == 'csv':
-        response = HttpResponse(content_type='text/csv')
-        response['Content-Disposition'] = f'attachment; filename="inventory_report_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
+    """Export inventory data with financial metrics - CSV only"""
+    if format_type.lower() != 'csv':
+        return Response({'error': 'Only CSV export format is supported.'}, status=400)
+    
+    response = HttpResponse(content_type='text/csv')
+    response['Content-Disposition'] = f'attachment; filename="inventory_report_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
+    
+    writer = csv.writer(response)
+    
+    # Write summary
+    writer.writerow(['INVENTORY REPORT SUMMARY'])
+    writer.writerow(['Total Products', report_data['summary']['total_products']])
+    writer.writerow(['Stock Value', f"TZS {report_data['summary']['stock_value']:,.2f}"])
+    writer.writerow(['Cost Value', f"TZS {report_data['summary']['cost_value']:,.2f}"])
+    writer.writerow(['Potential Profit', f"TZS {report_data['summary']['potential_profit']:,.2f}"])
+    writer.writerow(['Low Stock Products', report_data['summary']['low_stock_products']])
+    writer.writerow(['Out of Stock Products', report_data['summary']['out_of_stock_products']])
+    writer.writerow([])
+    
+    # Write detailed headers
+    writer.writerow([
+        'SKU', 'Name', 'Category', 'Stock', 'Min Stock', 'Unit Price', 'Cost Price',
+        'Stock Value', 'Cost Value', 'Potential Profit', 'Profit Margin %', 'Stock Status'
+    ])
+    
+    # Write product data
+    for product in products.select_related('category'):
+        stock_value = product.price * product.stock
+        cost_value = product.cost_price * product.stock
+        potential_profit = stock_value - cost_value
+        stock_status = 'Out of Stock' if product.stock == 0 else ('Low Stock' if product.stock <= product.min_stock else 'In Stock')
         
-        writer = csv.writer(response)
-        
-        # Write summary
-        writer.writerow(['INVENTORY REPORT SUMMARY'])
-        writer.writerow(['Total Products', report_data['summary']['total_products']])
-        writer.writerow(['Stock Value', f"TZS {report_data['summary']['stock_value']:,.2f}"])
-        writer.writerow(['Cost Value', f"TZS {report_data['summary']['cost_value']:,.2f}"])
-        writer.writerow(['Potential Profit', f"TZS {report_data['summary']['potential_profit']:,.2f}"])
-        writer.writerow(['Low Stock Products', report_data['summary']['low_stock_products']])
-        writer.writerow(['Out of Stock Products', report_data['summary']['out_of_stock_products']])
-        writer.writerow([])
-        
-        # Write detailed headers
         writer.writerow([
-            'SKU', 'Name', 'Category', 'Stock', 'Min Stock', 'Unit Price', 'Cost Price',
-            'Stock Value', 'Cost Value', 'Potential Profit', 'Profit Margin %', 'Stock Status'
+            product.sku,
+            product.name,
+            product.category.name if product.category else 'N/A',
+            product.stock,
+            product.min_stock,
+            f"TZS {product.price:,.2f}",
+            f"TZS {product.cost_price:,.2f}",
+            f"TZS {stock_value:,.2f}",
+            f"TZS {cost_value:,.2f}",
+            f"TZS {potential_profit:,.2f}",
+            f"{product.profit_margin:.2f}%",
+            stock_status
         ])
-        
-        # Write product data
-        for product in products.select_related('category'):
-            stock_value = product.price * product.stock
-            cost_value = product.cost_price * product.stock
-            potential_profit = stock_value - cost_value
-            stock_status = 'Out of Stock' if product.stock == 0 else ('Low Stock' if product.stock <= product.min_stock else 'In Stock')
-            
-            writer.writerow([
-                product.sku,
-                product.name,
-                product.category.name if product.category else 'N/A',
-                product.stock,
-                product.min_stock,
-                f"TZS {product.price:,.2f}",
-                f"TZS {product.cost_price:,.2f}",
-                f"TZS {stock_value:,.2f}",
-                f"TZS {cost_value:,.2f}",
-                f"TZS {potential_profit:,.2f}",
-                f"{product.profit_margin:.2f}%",
-                stock_status
-            ])
-        
-        return response
     
-    elif format_type.lower() == 'json':
-        data = {
-            'summary': report_data['summary'],
-            'category_breakdown': report_data['category_breakdown'],
-            'products': []
-        }
-        
-        for product in products.select_related('category'):
-            data['products'].append({
-                'sku': product.sku,
-                'name': product.name,
-                'category': product.category.name if product.category else None,
-                'stock': product.stock,
-                'min_stock': product.min_stock,
-                'unit_price': float(product.price),
-                'cost_price': float(product.cost_price),
-                'stock_value': float(product.price * product.stock),
-                'cost_value': float(product.cost_price * product.stock),
-                'potential_profit': float((product.price - product.cost_price) * product.stock),
-                'profit_margin': product.profit_margin,
-                'stock_status': 'out_of_stock' if product.stock == 0 else ('low_stock' if product.stock <= product.min_stock else 'in_stock')
-            })
-        
-        response = HttpResponse(json.dumps(data, indent=2), content_type='application/json')
-        response['Content-Disposition'] = f'attachment; filename="inventory_report_{timezone.now().strftime("%Y%m%d_%H%M")}.json"'
-        return response
-    
-    else:
-        return Response({'error': 'Unsupported format. Use csv or json.'}, status=400)
+    return response
