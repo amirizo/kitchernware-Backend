@@ -1,0 +1,29 @@
+Watching for file changes with StatReloader
+Watching for file changes with StatReloader
+Performing system checks...
+
+System check identified no issues (0 silenced).
+November 18, 2025 - 14:12:32
+Django version 4.2, using settings 'kitchenware.settings.development'
+Starting development server at http://0.0.0.0:8000/
+Quit the server with CONTROL-C.
+
+Bad Request: /api/auth/login/
+Bad Request: /api/auth/login/
+[18/Nov/2025 14:12:45] "POST /api/auth/login/ HTTP/1.1" 400 177
+Bad Request: /api/auth/login/
+Bad Request: /api/auth/login/
+[18/Nov/2025 14:13:08] "POST /api/auth/login/ HTTP/1.1" 400 177
+[18/Nov/2025 14:13:32] "POST /api/auth/login/ HTTP/1.1" 200 713
+/Users/macbookair/Desktop/KitchenWare/apps/reports/views.py changed, reloading.
+/Users/macbookair/Desktop/KitchenWare/apps/reports/views.py changed, reloading.
+Watching for file changes with StatReloader
+Watching for file changes with StatReloader
+Performing system checks...
+
+System check identified no issues (0 silenced).
+November 18, 2025 - 14:13:45
+Django version 4.2, using settings 'kitchenware.settings.development'
+Starting development server at http://0.0.0.0:8000/
+Quit the server with CONTROL-C.
+
