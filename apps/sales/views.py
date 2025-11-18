@@ -2,7 +2,10 @@ from rest_framework import viewsets, permissions, status, filters
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db import transaction
-from django.db.models import Sum, Count
+from django.db.models import Sum, Count, Avg, Q
+from django.utils.dateparse import parse_date
+from django.utils import timezone
+from datetime import datetime, timedelta
 from decimal import Decimal
 from .models import Sale, SaleItem
 from .serializers import SaleListSerializer, SaleDetailSerializer, SaleCreateSerializer
@@ -69,17 +72,182 @@ class SaleViewSet(viewsets.ModelViewSet):
 
     @action(detail=False, methods=['get'])
     def my_sales(self, request):
-        """Get current seller's sales"""
+        """Enhanced seller's sales with comprehensive filtering and analytics"""
+        # Base queryset for current user
         sales = self.get_queryset().filter(seller=request.user)
         
-        # Add pagination
+        # Get query parameters
+        period = request.query_params.get('period', 'custom')  # daily, weekly, monthly, yearly, custom
+        start_date = request.query_params.get('start_date')
+        end_date = request.query_params.get('end_date')
+        search = request.query_params.get('search', '').strip()
+        status_filter = request.query_params.get('status')
+        
+        # Apply search filter
+        if search:
+            sales = sales.filter(
+                Q(receipt_number__icontains=search) |
+                Q(customer_name__icontains=search) |
+                Q(customer_phone__icontains=search) |
+                Q(notes__icontains=search)
+            )
+        
+        # Apply status filter
+        if status_filter:
+            sales = sales.filter(status=status_filter)
+        
+        # Apply date filtering based on period
+        now = timezone.now()
+        today = now.date()
+        
+        if period == 'daily':
+            # If no dates provided, default to today
+            if not start_date:
+                start_date = today.isoformat()
+            if not end_date:
+                end_date = today.isoformat()
+        elif period == 'weekly':
+            # Current week
+            week_start = today - timedelta(days=today.weekday())
+            start_date = week_start.isoformat()
+            end_date = (week_start + timedelta(days=6)).isoformat()
+        elif period == 'monthly':
+            # Current month
+            start_date = today.replace(day=1).isoformat()
+            next_month = today.replace(day=28) + timedelta(days=4)
+            end_date = (next_month - timedelta(days=next_month.day)).isoformat()
+        elif period == 'yearly':
+            # Current year
+            start_date = today.replace(month=1, day=1).isoformat()
+            end_date = today.replace(month=12, day=31).isoformat()
+        
+        # Apply date range filter
+        if start_date:
+            try:
+                parsed_start = parse_date(start_date)
+                if parsed_start:
+                    sales = sales.filter(created_at__date__gte=parsed_start)
+            except ValueError:
+                pass
+        
+        if end_date:
+            try:
+                parsed_end = parse_date(end_date)
+                if parsed_end:
+                    sales = sales.filter(created_at__date__lte=parsed_end)
+            except ValueError:
+                pass
+        
+        # Calculate comprehensive statistics
+        completed_sales = sales.filter(status='completed')
+        pending_sales = sales.filter(status='pending')
+        cancelled_sales = sales.filter(status='cancelled')
+        
+        # Basic statistics
+        total_sales_count = completed_sales.count()
+        total_revenue = float(completed_sales.aggregate(total=Sum('total'))['total'] or 0)
+        average_sale_value = float(completed_sales.aggregate(avg=Avg('total'))['avg'] or 0)
+        
+        # Calculate growth rate (compare with previous period)
+        growth_rate = 0.0
+        if start_date and end_date:
+            try:
+                start_parsed = parse_date(start_date)
+                end_parsed = parse_date(end_date)
+                if start_parsed and end_parsed:
+                    period_days = (end_parsed - start_parsed).days + 1
+                    previous_start = start_parsed - timedelta(days=period_days)
+                    previous_end = start_parsed - timedelta(days=1)
+                    
+                    previous_revenue = float(
+                        Sale.objects.filter(
+                            seller=request.user,
+                            status='completed',
+                            created_at__date__gte=previous_start,
+                            created_at__date__lte=previous_end
+                        ).aggregate(total=Sum('total'))['total'] or 0
+                    )
+                    
+                    if previous_revenue > 0:
+                        growth_rate = ((total_revenue - previous_revenue) / previous_revenue) * 100
+            except:
+                growth_rate = 0.0
+        
+        # Payment methods overview (currently only cash, but structured for future expansion)
+        payment_methods = completed_sales.values('payment_method').annotate(
+            count=Count('id'),
+            total_amount=Sum('total')
+        )
+        
+        payment_methods_overview = []
+        for method in payment_methods:
+            payment_methods_overview.append({
+                'method': method['payment_method'],
+                'count': method['count'],
+                'total_amount': float(method['total_amount']),
+                'percentage': (method['count'] / total_sales_count * 100) if total_sales_count > 0 else 0
+            })
+        
+        # Additional analytics
+        top_selling_days = completed_sales.extra(
+            select={'day': "DATE(created_at)"}
+        ).values('day').annotate(
+            sales_count=Count('id'),
+            daily_revenue=Sum('total')
+        ).order_by('-daily_revenue')[:5]
+        
+        # Average items per sale
+        avg_items_per_sale = 0
+        if total_sales_count > 0:
+            total_items = SaleItem.objects.filter(
+                sale__in=completed_sales
+            ).aggregate(total=Sum('quantity'))['total'] or 0
+            avg_items_per_sale = total_items / total_sales_count
+        
+        # Prepare response data
+        response_data = {
+            'period_info': {
+                'period': period,
+                'start_date': start_date,
+                'end_date': end_date,
+                'search_query': search,
+                'status_filter': status_filter
+            },
+            'statistics': {
+                'total_sales': total_sales_count,
+                'total_revenue': total_revenue,
+                'average_sale_value': round(average_sale_value, 2),
+                'growth_rate': round(growth_rate, 2),
+                'pending_sales': pending_sales.count(),
+                'cancelled_sales': cancelled_sales.count(),
+                'avg_items_per_sale': round(avg_items_per_sale, 2)
+            },
+            'payment_methods_overview': payment_methods_overview,
+            'top_selling_days': [
+                {
+                    'date': day['day'],
+                    'sales_count': day['sales_count'],
+                    'revenue': float(day['daily_revenue'])
+                }
+                for day in top_selling_days
+            ]
+        }
+        
+        # Add pagination for sales list
         page = self.paginate_queryset(sales)
         if page is not None:
             serializer = SaleListSerializer(page, many=True)
-            return self.get_paginated_response(serializer.data)
+            paginated_response = self.get_paginated_response(serializer.data)
+            # Add analytics to paginated response
+            paginated_response.data['analytics'] = response_data
+            return paginated_response
         
+        # Non-paginated response
         serializer = SaleListSerializer(sales, many=True)
-        return Response(serializer.data)
+        return Response({
+            'results': serializer.data,
+            'analytics': response_data
+        })
 
     @action(detail=True, methods=['post'])
     def complete(self, request, pk=None):
