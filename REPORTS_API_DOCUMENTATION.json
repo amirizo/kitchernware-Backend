@@ -1,0 +1,492 @@
+{
+  "api_documentation": {
+    "title": "KitchenWare Reports API Documentation",
+    "base_url": "http://127.0.0.1:8000/api/reports",
+    "authentication": "Required - Bearer Token or Session Auth",
+    "permissions": "Admin role required for all endpoints"
+  },
+  "endpoints": {
+    "dashboard_stats": {
+      "url": "/api/reports/dashboard/",
+      "method": "GET",
+      "description": "Get enhanced dashboard statistics with sales by status",
+      "authentication": "Required (Admin)",
+      "parameters": {},
+      "example_request": {
+        "url": "http://127.0.0.1:8000/api/reports/dashboard/",
+        "headers": {
+          "Authorization": "Bearer YOUR_TOKEN",
+          "Content-Type": "application/json"
+        }
+      },
+      "example_response": {
+        "status": 200,
+        "data": {
+          "total_revenue": 125450.75,
+          "total_sales": 89,
+          "average_sale_value": 1409.56,
+          "total_products": 156,
+          "low_stock_count": 12,
+          "out_of_stock_count": 3,
+          "total_sellers": 8,
+          "sales_by_status": {
+            "pending": {
+              "count": 5,
+              "revenue": 2340.50
+            },
+            "completed": {
+              "count": 89,
+              "revenue": 125450.75
+            },
+            "cancelled": {
+              "count": 3,
+              "revenue": 0.00
+            }
+          },
+          "inventory_summary": {
+            "total_stock_value": 450780.25,
+            "total_cost_value": 312546.18,
+            "potential_profit": 138234.07
+          }
+        }
+      }
+    },
+    "sales_report": {
+      "url": "/api/reports/sales/",
+      "method": "GET",
+      "description": "Get detailed sales report with summary and filtering options",
+      "authentication": "Required (Admin)",
+      "parameters": {
+        "start_date": {
+          "type": "string",
+          "format": "ISO 8601",
+          "description": "Filter sales from this date (YYYY-MM-DDTHH:MM:SS)",
+          "required": false,
+          "example": "2024-01-01T00:00:00"
+        },
+        "end_date": {
+          "type": "string",
+          "format": "ISO 8601",
+          "description": "Filter sales until this date (YYYY-MM-DDTHH:MM:SS)",
+          "required": false,
+          "example": "2024-12-31T23:59:59"
+        },
+        "format": {
+          "type": "string",
+          "description": "Export format (only 'csv' supported)",
+          "required": false,
+          "enum": ["csv"],
+          "example": "csv"
+        }
+      },
+      "example_requests": {
+        "get_all_sales": {
+          "url": "http://127.0.0.1:8000/api/reports/sales/",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN",
+            "Content-Type": "application/json"
+          }
+        },
+        "get_filtered_sales": {
+          "url": "http://127.0.0.1:8000/api/reports/sales/?start_date=2024-01-01T00:00:00&end_date=2024-12-31T23:59:59",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN",
+            "Content-Type": "application/json"
+          }
+        },
+        "export_csv": {
+          "url": "http://127.0.0.1:8000/api/reports/sales/?format=csv",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN"
+          },
+          "note": "Returns CSV file download"
+        }
+      },
+      "example_response": {
+        "status": 200,
+        "data": {
+          "summary": {
+            "total_sales": 89,
+            "total_revenue": 125450.75,
+            "total_subtotal": 106314.19,
+            "total_tax": 19136.56,
+            "total_discount": 0.00,
+            "average_sale": 1409.56,
+            "total_items_sold": 267,
+            "payment_methods": {
+              "cash": {
+                "count": 75,
+                "amount": 105670.25
+              }
+            }
+          },
+          "status_breakdown": {
+            "pending": {
+              "count": 5,
+              "revenue": 2340.50
+            },
+            "completed": {
+              "count": 89,
+              "revenue": 125450.75
+            },
+            "cancelled": {
+              "count": 3,
+              "revenue": 0.00
+            }
+          },
+          "top_products": [
+            {
+              "product__name": "Premium Kitchen Knife Set",
+              "product__sku": "KNF001",
+              "total_quantity": 45,
+              "total_revenue": 15750.00,
+              "sale_count": 15
+            }
+          ],
+          "date_range": {
+            "start_date": "2024-01-01T00:00:00",
+            "end_date": "2024-12-31T23:59:59"
+          }
+        }
+      }
+    },
+    "seller_performance": {
+      "url": "/api/reports/sellers/",
+      "method": "GET",
+      "description": "Get seller performance report with rankings and individual metrics",
+      "authentication": "Required (Admin)",
+      "parameters": {
+        "format": {
+          "type": "string",
+          "description": "Export format (only 'csv' supported)",
+          "required": false,
+          "enum": ["csv"],
+          "example": "csv"
+        }
+      },
+      "example_requests": {
+        "get_performance": {
+          "url": "http://127.0.0.1:8000/api/reports/sellers/",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN",
+            "Content-Type": "application/json"
+          }
+        },
+        "export_csv": {
+          "url": "http://127.0.0.1:8000/api/reports/sellers/?format=csv",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN"
+          },
+          "note": "Returns CSV file download"
+        }
+      },
+      "example_response": {
+        "status": 200,
+        "data": {
+          "summary": {
+            "total_sellers": 8,
+            "active_sellers": 6,
+            "inactive_sellers": 2,
+            "total_revenue_generated": 125450.75,
+            "average_revenue_per_seller": 15681.34,
+            "top_performer": {
+              "id": 5,
+              "name": "John Doe",
+              "total_revenue": 45230.50,
+              "performance_score": 18092.20,
+              "rank": 1
+            },
+            "performance_rankings": "6 active sellers"
+          },
+          "sellers": [
+            {
+              "id": 5,
+              "name": "John Doe",
+              "email": "john.doe@kitchenware.com",
+              "employee_id": "EMP005",
+              "department": "Sales",
+              "total_sales": 25,
+              "total_revenue": 45230.50,
+              "average_sale": 1809.22,
+              "total_items_sold": 75,
+              "commission_rate": 5.50,
+              "estimated_commission": 2487.68,
+              "performance_score": 18092.20,
+              "rank": 1,
+              "last_sale": "2024-11-15T14:30:25"
+            },
+            {
+              "id": 7,
+              "name": "Jane Smith",
+              "email": "jane.smith@kitchenware.com",
+              "employee_id": "EMP007",
+              "department": "Sales",
+              "total_sales": 20,
+              "total_revenue": 32150.25,
+              "average_sale": 1607.51,
+              "total_items_sold": 60,
+              "commission_rate": 4.75,
+              "estimated_commission": 1527.14,
+              "performance_score": 12860.10,
+              "rank": 2,
+              "last_sale": "2024-11-16T10:45:12"
+            }
+          ]
+        }
+      }
+    },
+    "inventory_report": {
+      "url": "/api/reports/inventory/",
+      "method": "GET",
+      "description": "Get inventory report with financial metrics and stock analysis",
+      "authentication": "Required (Admin)",
+      "parameters": {
+        "format": {
+          "type": "string",
+          "description": "Export format (only 'csv' supported)",
+          "required": false,
+          "enum": ["csv"],
+          "example": "csv"
+        }
+      },
+      "example_requests": {
+        "get_inventory": {
+          "url": "http://127.0.0.1:8000/api/reports/inventory/",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN",
+            "Content-Type": "application/json"
+          }
+        },
+        "export_csv": {
+          "url": "http://127.0.0.1:8000/api/reports/inventory/?format=csv",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN"
+          },
+          "note": "Returns CSV file download"
+        }
+      },
+      "example_response": {
+        "status": 200,
+        "data": {
+          "summary": {
+            "total_products": 156,
+            "low_stock_products": 12,
+            "out_of_stock_products": 3,
+            "overstocked_products": 8,
+            "stock_value": 450780.25,
+            "cost_value": 312546.18,
+            "potential_profit": 138234.07,
+            "profit_margin_percentage": 44.23,
+            "turnover_ratio": "N/A"
+          },
+          "category_breakdown": [
+            {
+              "category__name": "Kitchen Knives",
+              "product_count": 25,
+              "total_stock": 450,
+              "stock_value": 125650.00,
+              "cost_value": 87955.00
+            },
+            {
+              "category__name": "Cookware",
+              "product_count": 38,
+              "total_stock": 320,
+              "stock_value": 98750.50,
+              "cost_value": 69125.35
+            }
+          ],
+          "stock_alerts": {
+            "low_stock": [
+              {
+                "name": "Premium Chef Knife",
+                "sku": "CHF001",
+                "current_stock": 3,
+                "min_stock": 10,
+                "status": "warning"
+              },
+              {
+                "name": "Non-stick Pan Set",
+                "sku": "PAN023",
+                "current_stock": 0,
+                "min_stock": 5,
+                "status": "critical"
+              }
+            ]
+          },
+          "top_value_products": [
+            {
+              "name": "Professional Knife Set Deluxe",
+              "sku": "KNF009",
+              "stock": 25,
+              "unit_price": 450.00,
+              "stock_value": 11250.00,
+              "profit_margin": 38.50
+            }
+          ]
+        }
+      }
+    },
+    "export_sales_report": {
+      "url": "/api/reports/exports/sales/",
+      "method": "GET",
+      "description": "Export detailed sales report as CSV",
+      "authentication": "Required (Admin)",
+      "parameters": {
+        "start_date": {
+          "type": "string",
+          "format": "ISO 8601",
+          "description": "Filter sales from this date",
+          "required": false
+        },
+        "end_date": {
+          "type": "string",
+          "format": "ISO 8601",
+          "description": "Filter sales until this date",
+          "required": false
+        }
+      },
+      "example_request": {
+        "url": "http://127.0.0.1:8000/api/reports/exports/sales/?start_date=2024-01-01T00:00:00&end_date=2024-12-31T23:59:59",
+        "headers": {
+          "Authorization": "Bearer YOUR_TOKEN"
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/csv",
+        "headers": {
+          "Content-Disposition": "attachment; filename=\"sales_report_YYYYMMDD_HHMM.csv\""
+        },
+        "note": "Returns CSV file with sales data"
+      }
+    },
+    "export_products_report": {
+      "url": "/api/reports/exports/products/",
+      "method": "GET",
+      "description": "Export inventory/products report as CSV",
+      "authentication": "Required (Admin)",
+      "parameters": {},
+      "example_request": {
+        "url": "http://127.0.0.1:8000/api/reports/exports/products/",
+        "headers": {
+          "Authorization": "Bearer YOUR_TOKEN"
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/csv",
+        "headers": {
+          "Content-Disposition": "attachment; filename=\"products_report_YYYYMMDD_HHMM.csv\""
+        },
+        "note": "Returns CSV file with product/inventory data"
+      }
+    },
+    "export_users_report": {
+      "url": "/api/reports/exports/users/",
+      "method": "GET",
+      "description": "Export users report as CSV",
+      "authentication": "Required (Admin)",
+      "parameters": {
+        "role": {
+          "type": "string",
+          "description": "Filter users by role",
+          "required": false,
+          "enum": ["admin", "seller", "manager"],
+          "example": "seller"
+        }
+      },
+      "example_requests": {
+        "all_users": {
+          "url": "http://127.0.0.1:8000/api/reports/exports/users/",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN"
+          }
+        },
+        "sellers_only": {
+          "url": "http://127.0.0.1:8000/api/reports/exports/users/?role=seller",
+          "headers": {
+            "Authorization": "Bearer YOUR_TOKEN"
+          }
+        }
+      },
+      "response": {
+        "status": 200,
+        "content_type": "text/csv",
+        "headers": {
+          "Content-Disposition": "attachment; filename=\"users_report_YYYYMMDD_HHMM.csv\""
+        },
+        "note": "Returns CSV file with users data"
+      }
+    }
+  },
+  "error_responses": {
+    "401_unauthorized": {
+      "status": 401,
+      "error": "Authentication credentials were not provided."
+    },
+    "403_forbidden": {
+      "status": 403,
+      "error": "You do not have permission to perform this action."
+    },
+    "400_invalid_format": {
+      "status": 400,
+      "error": "Only CSV export format is supported."
+    },
+    "400_invalid_date": {
+      "status": 400,
+      "error": "Invalid start_date format. Use ISO format."
+    }
+  },
+  "csv_export_features": {
+    "format": "CSV (Comma Separated Values)",
+    "encoding": "UTF-8",
+    "file_naming": "report_type_YYYYMMDD_HHMM.csv",
+    "features": {
+      "sales_csv": [
+        "Summary section with totals and averages",
+        "Detailed sales data with all transaction fields",
+        "Receipt number, date, seller, customer info",
+        "Financial breakdown (subtotal, tax, discount, total)",
+        "Payment method and status information"
+      ],
+      "seller_performance_csv": [
+        "Performance summary with rankings",
+        "Individual seller metrics and scores",
+        "Revenue and commission calculations",
+        "Performance ranking system",
+        "Contact and employee information"
+      ],
+      "inventory_csv": [
+        "Financial summary (stock value, cost, profit)",
+        "Product details with pricing",
+        "Stock levels and status indicators",
+        "Category and supplier information",
+        "Profit margin calculations"
+      ]
+    }
+  },
+  "usage_examples": {
+    "curl_examples": {
+      "get_dashboard": "curl -H \"Authorization: Bearer YOUR_TOKEN\" http://127.0.0.1:8000/api/reports/dashboard/",
+      "get_sales_report": "curl -H \"Authorization: Bearer YOUR_TOKEN\" \"http://127.0.0.1:8000/api/reports/sales/?start_date=2024-01-01T00:00:00&end_date=2024-12-31T23:59:59\"",
+      "export_seller_performance": "curl -H \"Authorization: Bearer YOUR_TOKEN\" -o seller_performance.csv \"http://127.0.0.1:8000/api/reports/sellers/?format=csv\"",
+      "export_inventory": "curl -H \"Authorization: Bearer YOUR_TOKEN\" -o inventory_report.csv \"http://127.0.0.1:8000/api/reports/inventory/?format=csv\""
+    },
+    "javascript_examples": {
+      "fetch_dashboard": {
+        "code": "const response = await fetch('http://127.0.0.1:8000/api/reports/dashboard/', {\n  headers: {\n    'Authorization': 'Bearer YOUR_TOKEN',\n    'Content-Type': 'application/json'\n  }\n});\nconst data = await response.json();"
+      },
+      "download_csv": {
+        "code": "const response = await fetch('http://127.0.0.1:8000/api/reports/sellers/?format=csv', {\n  headers: {\n    'Authorization': 'Bearer YOUR_TOKEN'\n  }\n});\nconst blob = await response.blob();\nconst url = window.URL.createObjectURL(blob);\nconst a = document.createElement('a');\na.href = url;\na.download = 'seller_performance.csv';\na.click();"
+      }
+    }
+  },
+  "notes": {
+    "authentication": "All endpoints require authentication and admin role",
+    "export_formats": "Only CSV export is supported (JSON export has been removed)",
+    "date_formats": "Use ISO 8601 format for date parameters (YYYY-MM-DDTHH:MM:SS)",
+    "permissions": "Admin role required for all reporting endpoints",
+    "performance": "Large datasets may take time to process, especially with date ranges",
+    "file_downloads": "CSV exports return file downloads with appropriate headers"
+  }
+}

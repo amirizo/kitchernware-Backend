@@ -1,0 +1,463 @@
+{
+  "info": {
+    "name": "KitchenWare Settings API",
+    "description": "Complete collection for testing KitchenWare settings and user management endpoints",
+    "version": "1.0.0",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{auth_token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "base_url",
+      "value": "http://127.0.0.1:8000",
+      "type": "string"
+    },
+    {
+      "key": "auth_token",
+      "value": "YOUR_TOKEN_HERE",
+      "type": "string"
+    }
+  ],
+  "item": [
+    {
+      "name": "User Profile Management",
+      "item": [
+        {
+          "name": "Get User Profile",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/profile/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "profile", ""]
+            },
+            "description": "Get current user profile with preferences"
+          }
+        },
+        {
+          "name": "Update User Profile",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"first_name\": \"John\",\n  \"last_name\": \"Doe\",\n  \"phone\": \"+255123456789\",\n  \"address\": \"Dar es Salaam, Tanzania\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/profile/update/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "profile", "update", ""]
+            },
+            "description": "Update user profile information"
+          }
+        }
+      ]
+    },
+    {
+      "name": "User Preferences",
+      "item": [
+        {
+          "name": "Get User Preferences",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/preferences/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "preferences", ""]
+            },
+            "description": "Get user preferences and settings"
+          }
+        },
+        {
+          "name": "Update User Preferences",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"theme\": \"dark\",\n  \"language\": \"sw\",\n  \"email_notifications\": false,\n  \"default_payment_method\": \"card\",\n  \"session_timeout\": 60,\n  \"currency_format\": \"USD\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/preferences/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "preferences", ""]
+            },
+            "description": "Update user preferences"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Password Management",
+      "item": [
+        {
+          "name": "Change Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"currentPassword123\",\n  \"new_password\": \"newSecurePassword456\",\n  \"confirm_password\": \"newSecurePassword456\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/change-password/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "change-password", ""]
+            },
+            "description": "Change user password"
+          }
+        },
+        {
+          "name": "Reset User Password (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": 2,\n  \"new_password\": \"temporaryPassword123\",\n  \"force_change\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/reset-password/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "reset-password", ""]
+            },
+            "description": "Reset another user's password (Admin only)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "System Settings",
+      "item": [
+        {
+          "name": "Get System Settings - All (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/system/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "system", ""]
+            },
+            "description": "Get all system settings (Admin only)"
+          }
+        },
+        {
+          "name": "Get System Settings - Public Only",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/system/?public_only=true",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "system", ""],
+              "query": [
+                {
+                  "key": "public_only",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Get only public system settings"
+          }
+        },
+        {
+          "name": "Get System Settings by Category",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/system/?category=general",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "system", ""],
+              "query": [
+                {
+                  "key": "category",
+                  "value": "general"
+                }
+              ]
+            },
+            "description": "Get system settings by category"
+          }
+        },
+        {
+          "name": "Update System Setting (Admin)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"key\": \"app_version\",\n  \"value\": \"1.0.0\",\n  \"setting_type\": \"string\",\n  \"description\": \"Application version\",\n  \"category\": \"general\",\n  \"is_public\": true\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/system/update/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "system", "update", ""]
+            },
+            "description": "Update or create system setting (Admin only)"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Session Management",
+      "item": [
+        {
+          "name": "Get User Sessions",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/sessions/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "sessions", ""]
+            },
+            "description": "Get current user's active sessions"
+          }
+        },
+        {
+          "name": "Get User Sessions by ID (Admin)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/sessions/?user_id=2",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "sessions", ""],
+              "query": [
+                {
+                  "key": "user_id",
+                  "value": "2"
+                }
+              ]
+            },
+            "description": "Get specific user's sessions (Admin only)"
+          }
+        },
+        {
+          "name": "Terminate Session",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"session_id\": 1\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/sessions/terminate/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "sessions", "terminate", ""]
+            },
+            "description": "Terminate a user session"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Application Info",
+      "item": [
+        {
+          "name": "Get Application Info",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/app-info/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "app-info", ""]
+            },
+            "description": "Get application information and public settings"
+          }
+        },
+        {
+          "name": "Get Security Overview",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "url": {
+              "raw": "{{base_url}}/api/settings/security/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "security", ""]
+            },
+            "description": "Get user security overview and activity"
+          }
+        }
+      ]
+    },
+    {
+      "name": "Test Invalid Requests",
+      "item": [
+        {
+          "name": "Change Password - Wrong Current Password",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"wrongPassword\",\n  \"new_password\": \"newPassword123\",\n  \"confirm_password\": \"newPassword123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/change-password/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "change-password", ""]
+            },
+            "description": "Test password change with wrong current password (should fail)"
+          }
+        },
+        {
+          "name": "Change Password - Passwords Don't Match",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"current_password\": \"currentPassword123\",\n  \"new_password\": \"newPassword123\",\n  \"confirm_password\": \"differentPassword123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/change-password/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "change-password", ""]
+            },
+            "description": "Test password change with mismatched passwords (should fail)"
+          }
+        },
+        {
+          "name": "Reset Password - Non-Admin User",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"user_id\": 1,\n  \"new_password\": \"newPassword123\"\n}"
+            },
+            "url": {
+              "raw": "{{base_url}}/api/settings/reset-password/",
+              "host": ["{{base_url}}"],
+              "path": ["api", "settings", "reset-password", ""]
+            },
+            "description": "Test password reset by non-admin user (should fail with 403)"
+          }
+        }
+      ]
+    }
+  ]
+}
