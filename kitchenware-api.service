@@ -1,0 +1,32 @@
+[Unit]
+Description=KitchenWare API Django Application
+After=network.target postgresql.service redis.service
+Requires=postgresql.service redis.service
+
+[Service]
+User=www-data
+Group=www-data
+WorkingDirectory=/var/www/kitchenware
+Environment=DJANGO_SETTINGS_MODULE=kitchenware.settings.production
+ExecStart=/var/www/kitchenware/venv/bin/gunicorn --config /var/www/kitchenware/gunicorn.conf.py kitchenware.wsgi:application
+ExecReload=/bin/kill -s HUP $MAINPID
+Restart=always
+RestartSec=10
+KillMode=mixed
+TimeoutStopSec=5
+PrivateTmp=true
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/www/kitchenware/media /var/log/kitchenware /var/run/kitchenware
+
+# Environment file
+EnvironmentFile=/var/www/kitchenware/.env
+
+# Logging
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=kitchenware-api
+
+[Install]
+WantedBy=multi-user.target
