@@ -7,6 +7,7 @@
 4. [Testing Workflow](#testing-workflow)
 5. [Error Handling](#error-handling)
 6. [Postman Environment Setup](#postman-environment-setup)
+7. [Admin Export Functionality](#admin-export-functionality)
 
 ---
 
@@ -1998,64 +1999,363 @@ In request body:
 
 ---
 
-## Additional Tips
+## 🆕 Admin Export Functionality
 
-### Performance Testing
-- Test with large datasets
-- Check response times
-- Monitor database queries
+### Overview
+The system provides comprehensive data export capabilities for administrators to extract business reports in CSV and JSON formats.
 
-### Security Testing
-- Test role-based access control
-- Verify token expiration
-- Test input validation
+### Export Endpoints
 
-### Edge Cases
-- Test with empty search results
-- Test pagination limits
-- Test with special characters in data
+#### 1. Sales Export
+**Endpoint**: `GET /api/reports/exports/sales/`  
+**Authentication**: Admin token required  
+**Description**: Export complete sales data with customer and item details
 
-### API Documentation
-Access the interactive API documentation:
-- **Swagger UI**: http://localhost:8000/api/swagger/
-- **ReDoc**: http://localhost:8000/api/redoc/
-- **Schema**: http://localhost:8000/api/schema/
+**Parameters**:
+- `format` (optional): `csv` or `json` (default: csv)
+- `start_date` (optional): ISO format date (e.g., "2025-01-01")
+- `end_date` (optional): ISO format date (e.g., "2025-12-31")
+
+**CSV Export Example**:
+```bash
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+  "http://localhost:8000/api/reports/exports/sales/?format=csv&start_date=2025-01-01" \
+  -o sales_report.csv
+```
+
+**JSON Export Example**:
+```bash
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+  "http://localhost:8000/api/reports/exports/sales/?format=json" \
+  -o sales_report.json
+```
+
+**CSV Columns**:
+- Receipt Number, Date, Seller, Customer, Customer Phone
+- Subtotal, Tax, Discount, Total, Payment Method, Status  
+- Items Count, Notes
+
+**JSON Structure**:
+```json
+[
+  {
+    "receipt_number": "RCP-20251118-12345",
+    "date": "2025-11-18T10:30:00+03:00",
+    "seller": {
+      "id": 2,
+      "name": "John Doe", 
+      "email": "seller1@kitchenware.co.tz"
+    },
+    "customer": {
+      "name": "Mary Johnson",
+      "phone": "+255734567890"
+    },
+    "subtotal": 210000.00,
+    "tax": 36000.00,
+    "discount": 10000.00,
+    "total": 236000.00,
+    "payment_method": "cash",
+    "status": "completed",
+    "notes": "First customer purchase",
+    "items": [
+      {
+        "product_name": "Stainless Steel Cooking Pot 5L",
+        "product_sku": "POT-001",
+        "quantity": 1,
+        "unit_price": 125000.00,
+        "total_price": 125000.00,
+        "discount": 0.00
+      }
+    ]
+  }
+]
+```
+
+#### 2. Products/Inventory Export
+**Endpoint**: `GET /api/reports/exports/products/`  
+**Authentication**: Admin token required  
+**Description**: Export complete product inventory with stock status
+
+**Parameters**:
+- `format` (optional): `csv` or `json` (default: csv)
+
+**Export Example**:
+```bash
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+  "http://localhost:8000/api/reports/exports/products/?format=csv" \
+  -o products_inventory.csv
+```
+
+**CSV Columns**:
+- SKU, Name, Category, Price, Cost Price, Stock, Min Stock
+- Unit, Brand, Supplier, Material, Weight, Profit Margin  
+- Stock Status, Inventory Value, Created Date
+
+**JSON Structure**:
+```json
+[
+  {
+    "sku": "POT-001",
+    "name": "Stainless Steel Cooking Pot 5L",
+    "description": "Heavy-duty stainless steel pot for cooking",
+    "category": {
+      "id": 1,
+      "name": "Cookware"
+    },
+    "price": 125000.00,
+    "cost_price": 80000.00,
+    "stock": 50,
+    "min_stock": 10,
+    "unit": "pcs",
+    "brand": "Premium Cookware",
+    "supplier": "Supplier A",
+    "material": "Stainless Steel",
+    "weight": 2.5,
+    "profit_margin": 56.25,
+    "stock_status": "in_stock",
+    "inventory_value": 6250000.00,
+    "created_at": "2025-11-18T01:40:55.775761+03:00",
+    "is_active": true
+  }
+]
+```
+
+#### 3. Users Export  
+**Endpoint**: `GET /api/reports/exports/users/`  
+**Authentication**: Admin token required  
+**Description**: Export user data with optional sales performance
+
+**Parameters**:
+- `format` (optional): `csv` or `json` (default: csv)
+- `role` (optional): Filter by user role (`admin`, `seller`, `customer`)
+
+**Export Examples**:
+```bash
+# Export all users
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+  "http://localhost:8000/api/reports/exports/users/?format=csv" \
+  -o all_users.csv
+
+# Export only sellers
+curl -H "Authorization: Bearer YOUR_ADMIN_TOKEN" \
+  "http://localhost:8000/api/reports/exports/users/?format=json&role=seller" \
+  -o sellers_performance.json
+```
+
+**CSV Columns**:
+- ID, Username, Email, First Name, Last Name, Role
+- Phone, Employee ID, Department, Salary, Commission Rate
+- Is Active, Date Joined, Last Login
+
+**JSON Structure** (includes sales performance for sellers):
+```json
+[
+  {
+    "id": 2,
+    "username": "seller1",
+    "email": "seller1@kitchenware.co.tz",
+    "first_name": "John",
+    "last_name": "Doe",
+    "full_name": "John Doe",
+    "role": "seller",
+    "phone": "+255712345678",
+    "address": "",
+    "employee_id": "EMP001",
+    "department": "Sales",
+    "salary": 1500000.00,
+    "commission_rate": 5.00,
+    "is_active": true,
+    "date_joined": "2025-11-18T01:40:55.765123+03:00",
+    "last_login": null,
+    "sales_performance": {
+      "total_sales": 15,
+      "total_revenue": 2500000.00,
+      "average_sale": 166666.67
+    }
+  }
+]
+```
+
+### Export Features
+
+#### File Download Handling
+All export endpoints return proper file download responses:
+- **Content-Disposition**: `attachment; filename="report_YYYYMMDD_HHMM.ext"`
+- **Content-Type**: `text/csv` or `application/json`
+- **Timestamped Filenames**: Automatic timestamp in filename
+
+#### Error Handling for Exports
+```json
+// Invalid format
+{
+  "success": false,
+  "status_code": 400,
+  "error": {
+    "code": "VALIDATION_ERROR",
+    "message": "Unsupported format. Use csv or json."
+  }
+}
+
+// Invalid date format
+{
+  "success": false,
+  "status_code": 400,
+  "error": {
+    "code": "VALIDATION_ERROR", 
+    "message": "Invalid start_date format. Use ISO format."
+  }
+}
+
+// Insufficient permissions
+{
+  "success": false,
+  "status_code": 403,
+  "error": {
+    "code": "PERMISSION_DENIED",
+    "message": "You do not have permission to perform this action."
+  }
+}
+```
+
+### JavaScript/Frontend Integration
+
+#### Download File from API Response
+```javascript
+async function downloadReport(endpoint, filename) {
+  try {
+    const response = await fetch(`/api/reports/exports/${endpoint}/`, {
+      method: 'GET',
+      headers: {
+        'Authorization': `Bearer ${localStorage.getItem('access_token')}`,
+        'Accept': 'text/csv'
+      }
+    });
+
+    if (!response.ok) {
+      throw new Error('Export failed');
+    }
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.style.display = 'none';
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
+    a.click();
+    window.URL.revokeObjectURL(url);
+  } catch (error) {
+    console.error('Download failed:', error);
+  }
+}
+
+// Usage examples
+downloadReport('sales?format=csv&start_date=2025-01-01', 'sales_report.csv');
+downloadReport('products?format=json', 'inventory.json');
+downloadReport('users?format=csv&role=seller', 'sellers.csv');
+```
+
+#### React Example with Date Range
+```jsx
+import React, { useState } from 'react';
+
+function ExportReports() {
+  const [dateRange, setDateRange] = useState({
+    start_date: '',
+    end_date: ''
+  });
+
+  const exportSales = async (format) => {
+    const params = new URLSearchParams({
+      format: format,
+      ...(dateRange.start_date && { start_date: dateRange.start_date }),
+      ...(dateRange.end_date && { end_date: dateRange.end_date })
+    });
+
+    try {
+      const response = await fetch(`/api/reports/exports/sales/?${params}`, {
+        headers: {
+          'Authorization': `Bearer ${localStorage.getItem('access_token')}`
+        }
+      });
+
+      if (response.ok) {
+        const blob = await response.blob();
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `sales_report_${new Date().getTime()}.${format}`;
+        a.click();
+        URL.revokeObjectURL(url);
+      }
+    } catch (error) {
+      console.error('Export failed:', error);
+    }
+  };
+
+  return (
+    <div>
+      <h3>Export Reports</h3>
+      <div>
+        <input
+          type="date"
+          value={dateRange.start_date}
+          onChange={(e) => setDateRange({...dateRange, start_date: e.target.value})}
+          placeholder="Start Date"
+        />
+        <input
+          type="date"
+          value={dateRange.end_date}
+          onChange={(e) => setDateRange({...dateRange, end_date: e.target.value})}
+          placeholder="End Date"
+        />
+      </div>
+      <div>
+        <button onClick={() => exportSales('csv')}>Export Sales CSV</button>
+        <button onClick={() => exportSales('json')}>Export Sales JSON</button>
+      </div>
+    </div>
+  );
+}
+```
+
+### Security Considerations
+
+#### Access Control
+- **Admin Only**: All export endpoints require admin role
+- **Token Validation**: Valid JWT token required
+- **Rate Limiting**: Consider implementing rate limiting for large exports
+
+#### Data Privacy  
+- **Sensitive Data**: Password hashes and sensitive fields excluded
+- **Role-based Filtering**: Users can only export data they have permission to view
+- **Audit Logging**: Consider logging export activities for compliance
+
+### Performance Tips
+
+#### Large Dataset Handling
+```python
+# For very large datasets, consider implementing streaming responses
+from django.http import StreamingHttpResponse
+import csv
+
+def stream_csv_export(queryset):
+    def generate():
+        writer = csv.writer(...)
+        writer.writerow(headers)
+        for obj in queryset.iterator(chunk_size=1000):
+            writer.writerow(data)
+            yield ...
+    
+    response = StreamingHttpResponse(generate(), content_type='text/csv')
+    return response
+```
+
+#### Optimization Recommendations
+1. **Database Indexing**: Ensure proper indexes on frequently filtered fields
+2. **Eager Loading**: Use `select_related()` and `prefetch_related()` for related data
+3. **Chunked Processing**: Process large datasets in chunks
+4. **Background Tasks**: Use Celery for very large exports
+5. **Caching**: Cache frequently requested reports
 
 ---
-
-## Quick Reference Commands
-
-\`\`\`bash
-# Start development server
-python manage.py runserver
-
-# Create migrations
-python manage.py makemigrations
-
-# Apply migrations
-python manage.py migrate
-
-# Create superuser
-python manage.py createsuperuser
-
-# Load sample data
-python manage.py loaddata initial_categories.json
-
-# Run tests
-python manage.py test
-
-# Collect static files (production)
-python manage.py collectstatic
-
-# Open Django shell
-python manage.py shell
-
-# Flush database
-python manage.py flush
-\`\`\`
-
----
-
-**Last Updated:** January 25, 2024  
-**API Version:** 1.0.0  
-**Status:** Production Ready
