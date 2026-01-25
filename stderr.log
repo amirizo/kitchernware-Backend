@@ -1,0 +1,282 @@
+/usr/local/lsws/fcgi-bin/lswsgi_wrapper: line 8: cd: /home/thebkihw/virtualenv/api.mpendaemall.com/3.13: No such file or directory
+/usr/local/lsws/fcgi-bin/lswsgi_wrapper: line 9: /home/thebkihw/virtualenv/api.mpendaemall.com/3.13/bin/set_env_vars.py: No such file or directory
+Python path configuration:
+  PYTHONHOME = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  PYTHONPATH = '.:/home/thebkihw/api.mpendaemall.com/'
+  program name = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.12/bin/python'
+  isolated = 0
+  environment = 1
+  user site = 1
+  safe_path = 0
+  import site = 1
+  is in build tree = 0
+  stdlib dir = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python3.12'
+  sys._base_executable = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.12/bin/python'
+  sys.base_prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.base_exec_prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.platlibdir = 'lib64'
+  sys.executable = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.12/bin/python'
+  sys.prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.exec_prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.path = [
+    '/home/thebkihw/api.mpendaemall.com',
+    '/home/thebkihw/api.mpendaemall.com',
+    '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python312.zip',
+    '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python3.12',
+    '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python3.12/lib-dynload',
+  ]
+Fatal Python error: init_fs_encoding: failed to get the Python codec of the filesystem encoding
+Python runtime state: core initialized
+ModuleNotFoundError: No module named 'encodings'
+
+Current thread 0x00007f73cf6cf740 (most recent call first):
+  <no Python frame>
+/usr/local/lsws/fcgi-bin/lswsgi_wrapper: line 8: cd: /home/thebkihw/virtualenv/api.mpendaemall.com/3.13: No such file or directory
+/usr/local/lsws/fcgi-bin/lswsgi_wrapper: line 9: /home/thebkihw/virtualenv/api.mpendaemall.com/3.13/bin/set_env_vars.py: No such file or directory
+Python path configuration:
+  PYTHONHOME = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  PYTHONPATH = '.:/home/thebkihw/api.mpendaemall.com/'
+  program name = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.12/bin/python'
+  isolated = 0
+  environment = 1
+  user site = 1
+  safe_path = 0
+  import site = 1
+  is in build tree = 0
+  stdlib dir = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python3.12'
+  sys._base_executable = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.12/bin/python'
+  sys.base_prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.base_exec_prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.platlibdir = 'lib64'
+  sys.executable = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.12/bin/python'
+  sys.prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.exec_prefix = '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13'
+  sys.path = [
+    '/home/thebkihw/api.mpendaemall.com',
+    '/home/thebkihw/api.mpendaemall.com',
+    '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python312.zip',
+    '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python3.12',
+    '/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib64/python3.12/lib-dynload',
+  ]
+Fatal Python error: init_fs_encoding: failed to get the Python codec of the filesystem encoding
+Python runtime state: core initialized
+ModuleNotFoundError: No module named 'encodings'
+
+Current thread 0x00007fd240391740 (most recent call first):
+  <no Python frame>
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 16, in <module>
+    from wsgi.kitchenware.settings.production import applications
+ModuleNotFoundError: No module named 'wsgi'
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 16, in <module>
+    from wsgi.kitchenware.settings.production import applications
+ModuleNotFoundError: No module named 'wsgi'
+Traceback (most recent call last):
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 604, in configure
+    handler = self.configure_handler(handlers[name])
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 869, in configure_handler
+    result = factory(**kwargs)
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1219, in __init__
+    StreamHandler.__init__(self, self._open())
+                                 ~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1248, in _open
+    return open_func(self.baseFilename, self.mode,
+                     encoding=self.encoding, errors=self.errors)
+FileNotFoundError: [Errno 2] No such file or directory: '/var/log/kitchenware/django.log'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 31, in <module>
+    django.setup()
+    ~~~~~~~~~~~~^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/__init__.py", line 19, in setup
+    configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/utils/log.py", line 76, in configure_logging
+    logging_config_func(logging_settings)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 935, in dictConfig
+    dictConfigClass(config).configure()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 611, in configure
+    raise ValueError('Unable to configure handler '
+                     '%r' % name) from e
+ValueError: Unable to configure handler 'file'
+Traceback (most recent call last):
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 604, in configure
+    handler = self.configure_handler(handlers[name])
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 869, in configure_handler
+    result = factory(**kwargs)
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1219, in __init__
+    StreamHandler.__init__(self, self._open())
+                                 ~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1248, in _open
+    return open_func(self.baseFilename, self.mode,
+                     encoding=self.encoding, errors=self.errors)
+FileNotFoundError: [Errno 2] No such file or directory: '/var/log/kitchenware/django.log'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 31, in <module>
+    django.setup()
+    ~~~~~~~~~~~~^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/__init__.py", line 19, in setup
+    configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/utils/log.py", line 76, in configure_logging
+    logging_config_func(logging_settings)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 935, in dictConfig
+    dictConfigClass(config).configure()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 611, in configure
+    raise ValueError('Unable to configure handler '
+                     '%r' % name) from e
+ValueError: Unable to configure handler 'file'
+Traceback (most recent call last):
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 604, in configure
+    handler = self.configure_handler(handlers[name])
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 869, in configure_handler
+    result = factory(**kwargs)
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1219, in __init__
+    StreamHandler.__init__(self, self._open())
+                                 ~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1248, in _open
+    return open_func(self.baseFilename, self.mode,
+                     encoding=self.encoding, errors=self.errors)
+FileNotFoundError: [Errno 2] No such file or directory: '/var/log/kitchenware/django.log'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 16, in <module>
+    from kitchenware.wsgi import application
+  File "/home/thebkihw/api.mpendaemall.com/kitchenware/wsgi.py", line 7, in <module>
+    application = get_wsgi_application()
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/core/wsgi.py", line 12, in get_wsgi_application
+    django.setup(set_prefix=False)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/__init__.py", line 19, in setup
+    configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/utils/log.py", line 76, in configure_logging
+    logging_config_func(logging_settings)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 935, in dictConfig
+    dictConfigClass(config).configure()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 611, in configure
+    raise ValueError('Unable to configure handler '
+                     '%r' % name) from e
+ValueError: Unable to configure handler 'file'
+Traceback (most recent call last):
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 604, in configure
+    handler = self.configure_handler(handlers[name])
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 869, in configure_handler
+    result = factory(**kwargs)
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1219, in __init__
+    StreamHandler.__init__(self, self._open())
+                                 ~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1248, in _open
+    return open_func(self.baseFilename, self.mode,
+                     encoding=self.encoding, errors=self.errors)
+FileNotFoundError: [Errno 2] No such file or directory: '/var/log/kitchenware/django.log'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 16, in <module>
+    from kitchenware.wsgi import application
+  File "/home/thebkihw/api.mpendaemall.com/kitchenware/wsgi.py", line 7, in <module>
+    application = get_wsgi_application()
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/core/wsgi.py", line 12, in get_wsgi_application
+    django.setup(set_prefix=False)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/__init__.py", line 19, in setup
+    configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/utils/log.py", line 76, in configure_logging
+    logging_config_func(logging_settings)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 935, in dictConfig
+    dictConfigClass(config).configure()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 611, in configure
+    raise ValueError('Unable to configure handler '
+                     '%r' % name) from e
+ValueError: Unable to configure handler 'file'
+Traceback (most recent call last):
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 604, in configure
+    handler = self.configure_handler(handlers[name])
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 869, in configure_handler
+    result = factory(**kwargs)
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1219, in __init__
+    StreamHandler.__init__(self, self._open())
+                                 ~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1248, in _open
+    return open_func(self.baseFilename, self.mode,
+                     encoding=self.encoding, errors=self.errors)
+FileNotFoundError: [Errno 2] No such file or directory: '/var/log/kitchenware/django.log'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 16, in <module>
+    from kitchenware.wsgi import application
+  File "/home/thebkihw/api.mpendaemall.com/kitchenware/wsgi.py", line 7, in <module>
+    application = get_wsgi_application()
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/core/wsgi.py", line 12, in get_wsgi_application
+    django.setup(set_prefix=False)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/__init__.py", line 19, in setup
+    configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/utils/log.py", line 76, in configure_logging
+    logging_config_func(logging_settings)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 935, in dictConfig
+    dictConfigClass(config).configure()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 611, in configure
+    raise ValueError('Unable to configure handler '
+                     '%r' % name) from e
+ValueError: Unable to configure handler 'file'
+Traceback (most recent call last):
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 604, in configure
+    handler = self.configure_handler(handlers[name])
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 869, in configure_handler
+    result = factory(**kwargs)
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1219, in __init__
+    StreamHandler.__init__(self, self._open())
+                                 ~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/__init__.py", line 1248, in _open
+    return open_func(self.baseFilename, self.mode,
+                     encoding=self.encoding, errors=self.errors)
+FileNotFoundError: [Errno 2] No such file or directory: '/var/log/kitchenware/django.log'
+
+The above exception was the direct cause of the following exception:
+
+Traceback (most recent call last):
+  File "/home/thebkihw/api.mpendaemall.com/passenger_wsgi.py", line 16, in <module>
+    from kitchenware.wsgi import application
+  File "/home/thebkihw/api.mpendaemall.com/kitchenware/wsgi.py", line 7, in <module>
+    application = get_wsgi_application()
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/core/wsgi.py", line 12, in get_wsgi_application
+    django.setup(set_prefix=False)
+    ~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/__init__.py", line 19, in setup
+    configure_logging(settings.LOGGING_CONFIG, settings.LOGGING)
+    ~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/thebkihw/virtualenv/api.mpendaemall.com/3.13/lib/python3.13/site-packages/django/utils/log.py", line 76, in configure_logging
+    logging_config_func(logging_settings)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 935, in dictConfig
+    dictConfigClass(config).configure()
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "/opt/alt/python313/lib64/python3.13/logging/config.py", line 611, in configure
+    raise ValueError('Unable to configure handler '
+                     '%r' % name) from e
+ValueError: Unable to configure handler 'file'
