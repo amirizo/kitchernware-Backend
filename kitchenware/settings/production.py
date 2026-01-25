@@ -79,10 +79,9 @@ DATABASES = {
 STATIC_URL = "/static/"
 STATIC_ROOT = os.path.join(BASE_DIR, "staticfiles")
 
-# Additional static files directories
-STATICFILES_DIRS = [
-    os.path.join(BASE_DIR, "static"),
-]
+# Additional static files directories (only if directory exists)
+_static_dir = os.path.join(BASE_DIR, "static")
+STATICFILES_DIRS = [_static_dir] if os.path.exists(_static_dir) else []
 
 # Use simple static files storage to avoid manifest issues
 STATICFILES_STORAGE = "django.contrib.staticfiles.storage.StaticFilesStorage"
@@ -150,7 +149,9 @@ SECURE_CONTENT_SECURITY_POLICY = {
     "connect-src": ["'self'", "https://api.mpendaemall.com"],
 }
 
-# Logging configuration
+# Logging configuration - use local log file for shared hosting
+LOG_FILE_PATH = os.path.join(BASE_DIR, "django.log")
+
 LOGGING = {
     "version": 1,
     "disable_existing_loggers": False,
@@ -168,7 +169,7 @@ LOGGING = {
         "file": {
             "level": "INFO",
             "class": "logging.FileHandler",
-            "filename": "/var/log/kitchenware/django.log",
+            "filename": LOG_FILE_PATH,
             "formatter": "verbose",
         },
         "console": {
@@ -200,20 +201,16 @@ EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="noreply@mpendaemall.com")
 
-# Cache configuration (Redis)
+# Cache configuration (use local memory cache for shared hosting without Redis)
 CACHES = {
     "default": {
-        "BACKEND": "django_redis.cache.RedisCache",
-        "LOCATION": config("REDIS_URL", default="redis://localhost:6379/1"),
-        "OPTIONS": {
-            "CLIENT_CLASS": "django_redis.client.DefaultClient",
-        },
+        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
+        "LOCATION": "unique-snowflake",
     }
 }
 
-# Session configuration
-SESSION_ENGINE = "django.contrib.sessions.backends.cache"
-SESSION_CACHE_ALIAS = "default"
+# Session configuration - use database sessions for shared hosting
+SESSION_ENGINE = "django.contrib.sessions.backends.db"
 
 # Celery configuration for production
 CELERY_BROKER_URL = config("REDIS_URL", default="redis://localhost:6379/0")
