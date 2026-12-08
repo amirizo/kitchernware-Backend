@@ -1,8 +1,26 @@
 from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from django.contrib.auth import get_user_model
 
 User = get_user_model()
+
+
+def vendor_summary(user):
+    v = user.vendor
+    return {'id': v.id, 'name': v.name, 'slug': v.slug} if v else None
+
+
+def user_payload(user):
+    """The signed-in user as the app expects it after login or sign-up."""
+    return {
+        'id': user.id,
+        'email': user.email,
+        'name': user.get_full_name(),
+        'role': user.role,
+        'avatar': user.avatar.url if user.avatar else None,
+        'vendor': vendor_summary(user),
+    }
 
 
 class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
@@ -12,17 +30,16 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
         token['role'] = user.role
         token['name'] = user.get_full_name()
         token['avatar'] = user.avatar.url if user.avatar else None
+        token['vendor_id'] = user.vendor_id
         return token
 
     def validate(self, attrs):
         data = super().validate(attrs)
-        data['user'] = {
-            'id': self.user.id,
-            'email': self.user.email,
-            'name': self.user.get_full_name(),
-            'role': self.user.role,
-            'avatar': self.user.avatar.url if self.user.avatar else None,
-        }
+        if self.user.vendor_id and not self.user.vendor.is_active:
+            raise AuthenticationFailed('This shop has been suspended. Contact the platform administrator.', code='vendor_suspended')
+        if self.user.role != 'superadmin' and not self.user.vendor_id:
+            raise AuthenticationFailed('This account is not linked to a shop.', code='no_vendor')
+        data['user'] = user_payload(self.user)
         return data
 
 

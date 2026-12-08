@@ -9,12 +9,12 @@ class SaleItemInline(admin.TabularInline):
 
 @admin.register(Sale)
 class SaleAdmin(admin.ModelAdmin):
-    list_display = ['receipt_number', 'seller', 'customer_name', 'total', 'status', 'created_at']
-    list_filter = ['status', 'payment_method', 'created_at']
+    list_display = ['receipt_number', 'vendor', 'seller', 'customer_name', 'total', 'status', 'created_at']
+    list_filter = ['vendor', 'status', 'payment_method', 'created_at']
     search_fields = ['receipt_number', 'customer_name', 'seller__email']
     inlines = [SaleItemInline]
     fieldsets = (
-        ('Sale Info', {'fields': ('receipt_number', 'seller', 'status')}),
+        ('Sale Info', {'fields': ('vendor', 'receipt_number', 'seller', 'status')}),
         ('Customer', {'fields': ('customer_name', 'customer_phone')}),
         ('Amounts', {'fields': ('subtotal', 'tax', 'discount', 'total')}),
         ('Payment', {'fields': ('payment_method', 'cash_received', 'change_amount')}),

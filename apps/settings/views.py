@@ -9,6 +9,7 @@ from django.db import transaction
 from django.utils import timezone
 from django.conf import settings as django_settings
 from apps.core.permissions import IsAdminUser
+from apps.core.tenancy import current_vendor
 from .models import SystemSettings, UserPreferences, UserSession, PasswordHistory
 from .serializers import (
     SystemSettingsSerializer, UserPreferencesSerializer, ChangePasswordSerializer,
@@ -45,6 +46,7 @@ def get_user_profile(request):
         'is_active': user.is_active,
         'employee_id': user.employee_id,
         'department': user.department,
+        'vendor': {'id': user.vendor.id, 'name': user.vendor.name, 'slug': user.vendor.slug} if user.vendor_id else None,
         'preferences': UserPreferencesSerializer(preferences).data
     }
     
@@ -172,7 +174,8 @@ def reset_user_password(request):
         force_change = serializer.validated_data['force_change']
         
         try:
-            target_user = User.objects.get(id=user_id)
+            # Only members of the admin's own shop
+            target_user = User.objects.get(id=user_id, vendor=current_vendor(request))
             
             # Get client info for logging
             ip_address = request.META.get('REMOTE_ADDR')
@@ -221,7 +224,7 @@ def system_settings(request):
     category = request.query_params.get('category')
     public_only = request.query_params.get('public_only', 'false').lower() == 'true'
     
-    queryset = SystemSettings.objects.all()
+    queryset = SystemSettings.objects.filter(vendor=current_vendor(request))
     
     if category:
         queryset = queryset.filter(category=category)
@@ -249,6 +252,7 @@ def update_system_setting(request):
         }, status=status.HTTP_400_BAD_REQUEST)
     
     setting, created = SystemSettings.objects.get_or_create(
+        vendor=current_vendor(request),
         key=key,
         defaults={'updated_by': request.user}
     )
@@ -289,7 +293,7 @@ def user_sessions(request):
         user_id = request.query_params.get('user_id')
         if user_id:
             try:
-                user = User.objects.get(id=user_id)
+                user = User.objects.get(id=user_id, vendor=current_vendor(request))
             except User.DoesNotExist:
                 return Response({
                     'success': False,
@@ -320,8 +324,9 @@ def terminate_session(request):
     try:
         session = UserSession.objects.get(id=session_id)
         
-        # Users can only terminate their own sessions, admins can terminate any
-        if request.user.role != 'admin' and session.user != request.user:
+        # Users can only terminate their own sessions; admins can terminate any in their shop
+        is_shop_admin = request.user.role == 'admin' and session.user.vendor_id == request.user.vendor_id
+        if not is_shop_admin and session.user != request.user:
             return Response({
                 'success': False,
                 'error': 'Permission denied'
@@ -358,7 +363,7 @@ def terminate_session(request):
 def application_info(request):
     """Get application information and settings"""
     # Public system settings
-    public_settings = SystemSettings.objects.filter(is_public=True)
+    public_settings = SystemSettings.objects.filter(is_public=True, vendor_id=request.user.vendor_id)
     settings_dict = {setting.key: setting.get_value() for setting in public_settings}
     
     app_info = {
@@ -387,6 +392,7 @@ def application_info(request):
             'system_settings': request.user.role == 'admin',
             'notifications': True,
         },
+        'vendor': {'id': request.user.vendor.id, 'name': request.user.vendor.name, 'slug': request.user.vendor.slug} if request.user.vendor_id else None,
         'settings': settings_dict,
         'server_time': timezone.now(),
     }

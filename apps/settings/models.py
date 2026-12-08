@@ -7,7 +7,8 @@ User = get_user_model()
 
 
 class SystemSettings(models.Model):
-    """Global system settings"""
+    """Settings for one shop"""
+    vendor = models.ForeignKey('vendors.Vendor', on_delete=models.PROTECT, related_name='settings')
     SETTING_TYPES = (
         ('string', 'String'),
         ('integer', 'Integer'),
@@ -16,7 +17,7 @@ class SystemSettings(models.Model):
         ('json', 'JSON'),
     )
     
-    key = models.CharField(max_length=100, unique=True, help_text="Setting key identifier")
+    key = models.CharField(max_length=100, help_text="Setting key identifier (unique within a shop)")
     value = models.TextField(help_text="Setting value (stored as string)")
     setting_type = models.CharField(max_length=10, choices=SETTING_TYPES, default='string')
     description = models.TextField(blank=True, help_text="Description of what this setting does")
@@ -32,6 +33,9 @@ class SystemSettings(models.Model):
             models.Index(fields=['key']),
             models.Index(fields=['category']),
             models.Index(fields=['is_public']),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=['vendor', 'key'], name='unique_setting_key_per_vendor'),
         ]
     
     def __str__(self):

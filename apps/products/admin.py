@@ -9,12 +9,13 @@ class ProductImageInline(admin.TabularInline):
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
-    list_display = ['name', 'sku', 'category', 'price', 'stock', 'is_active']
-    list_filter = ['is_active', 'category', 'created_at']
+    readonly_fields = ("barcode",)
+    list_display = ['name', 'vendor', 'sku', 'category', 'price', 'stock', 'is_active']
+    list_filter = ['vendor', 'is_active', 'category', 'created_at']
     search_fields = ['name', 'sku', 'brand']
     inlines = [ProductImageInline]
     fieldsets = (
-        ('Product Info', {'fields': ('name', 'description', 'sku', 'barcode', 'category')}),
+        ('Product Info', {'fields': ('vendor', 'name', 'description', 'sku', 'barcode', 'category')}),
         ('Pricing', {'fields': ('price', 'cost_price')}),
         ('Stock', {'fields': ('stock', 'min_stock', 'max_stock', 'unit')}),
         ('Specifications', {'fields': ('weight', 'length', 'width', 'height', 'material', 'brand', 'supplier')}),

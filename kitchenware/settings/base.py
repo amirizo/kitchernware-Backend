@@ -28,6 +28,7 @@ INSTALLED_APPS = [
     'drf_spectacular',
 
     # Local apps
+    'apps.vendors',
     'apps.users',
     'apps.authentication',
     'apps.products',
@@ -37,6 +38,8 @@ INSTALLED_APPS = [
     'apps.reports',
     'apps.settings',
     'apps.notifications',
+    'apps.expenses',
+    'apps.purchases',
 ]
 
 MIDDLEWARE = [
@@ -119,12 +122,13 @@ AUTH_USER_MODEL = 'users.User'
 # Django REST Framework Configuration
 REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
-        'rest_framework_simplejwt.authentication.JWTAuthentication',
+        # JWT, plus a lock-out for members of suspended shops
+        'apps.vendors.authentication.VendorJWTAuthentication',
     ),
     'DEFAULT_PERMISSION_CLASSES': [
         'rest_framework.permissions.IsAuthenticated',
     ],
-    'DEFAULT_PAGINATION_CLASS': 'rest_framework.pagination.PageNumberPagination',
+    'DEFAULT_PAGINATION_CLASS': 'apps.core.pagination.StandardResultsSetPagination',
     'PAGE_SIZE': 20,
     'DEFAULT_FILTER_BACKENDS': [
         'django_filters.rest_framework.DjangoFilterBackend',
@@ -133,10 +137,16 @@ REST_FRAMEWORK = {
     ],
     'DEFAULT_SCHEMA_CLASS': 'drf_spectacular.openapi.AutoSchema',
     'EXCEPTION_HANDLER': 'apps.core.exceptions.custom_exception_handler',
+    # Only views that opt in (public shop sign-up) are throttled
+    'DEFAULT_THROTTLE_RATES': {
+        'signup': config('SIGNUP_RATE', default='10/hour'),
+    },
 }
 
 # JWT Configuration
 SIMPLE_JWT = {
+    # Record each sign-in so the team page can show "Last signed in"
+    'UPDATE_LAST_LOGIN': True,
     'ACCESS_TOKEN_LIFETIME': timedelta(hours=24),
     'REFRESH_TOKEN_LIFETIME': timedelta(days=7),
     'ROTATE_REFRESH_TOKENS': True,

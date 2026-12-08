@@ -1,4 +1,5 @@
 from rest_framework import viewsets, permissions, status, filters
+from apps.inventory.movements import record as record_movement
 from rest_framework.decorators import action
 from rest_framework.response import Response
 from django.db import transaction
@@ -9,11 +10,59 @@ from datetime import datetime, timedelta
 from decimal import Decimal
 from .models import Sale, SaleItem
 from .serializers import SaleListSerializer, SaleDetailSerializer, SaleCreateSerializer
-from apps.core.permissions import IsAdminUser, IsSellerOrAdmin
+from apps.core.permissions import IsAdminUser
+from apps.core.tenancy import VendorScopedMixin, current_vendor
 from apps.products.models import Product
 
 
-class SaleViewSet(viewsets.ModelViewSet):
+def _query_date(request, name):
+    """A YYYY-MM-DD query parameter, or None if missing or not a real date."""
+    try:
+        return parse_date(request.query_params.get(name) or '')
+    except ValueError:
+        return None
+
+
+def _as_date(value):
+    """A YYYY-MM-DD string as a date, or None."""
+    try:
+        return parse_date(value or '')
+    except ValueError:
+        return None
+
+
+def period_summary(sales, base, start, end):
+    """
+    Totals of the completed sales in `sales` (every page, not just one), and the same figure for
+    the equally long stretch just before it, taken from `base`, so a day compares with yesterday.
+    """
+    agg = sales.filter(status='completed').aggregate(revenue=Sum('total'), count=Count('id'))
+    revenue = float(agg['revenue'] or 0)
+    count = agg['count'] or 0
+    summary = {
+        'start_date': start.isoformat() if start else None,
+        'end_date': end.isoformat() if end else None,
+        'revenue': revenue,
+        'sales': count,
+        'average': round(revenue / count, 2) if count else 0,
+        'previous_revenue': None,
+        'change': None,  # percent; None when there is nothing to compare with
+    }
+    if start and end and start <= end:
+        days = (end - start).days + 1
+        previous = base.filter(
+            status='completed',
+            created_at__date__gte=start - timedelta(days=days),
+            created_at__date__lte=start - timedelta(days=1),
+        ).aggregate(total=Sum('total'))['total']
+        previous = float(previous or 0)
+        summary['previous_revenue'] = previous
+        if previous:
+            summary['change'] = round((revenue - previous) / previous * 100, 1)
+    return summary
+
+
+class SaleViewSet(VendorScopedMixin, viewsets.ModelViewSet):
     queryset = Sale.objects.select_related('seller').prefetch_related('items', 'items__product')
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -46,14 +95,38 @@ class SaleViewSet(viewsets.ModelViewSet):
             seller_id = self.request.query_params.get('seller')
             if seller_id:
                 queryset = queryset.filter(seller_id=seller_id)
-        
+
+        # Date range for the sales list (my_sales applies its own, period-aware range)
+        if self.action == 'list':
+            start = _query_date(self.request, 'start_date')
+            end = _query_date(self.request, 'end_date')
+            if start:
+                queryset = queryset.filter(created_at__date__gte=start)
+            if end:
+                queryset = queryset.filter(created_at__date__lte=end)
+
         return queryset
 
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        if isinstance(response.data, dict):
+            # Whose sales the comparison covers: same shop, same seller filter, any date
+            base = Sale.objects.filter(vendor=current_vendor(request))
+            if request.user.role != 'admin':
+                base = base.filter(seller=request.user)
+            elif request.query_params.get('seller'):
+                base = base.filter(seller_id=request.query_params.get('seller'))
+            response.data['summary'] = period_summary(
+                self.filter_queryset(self.get_queryset()), base,
+                _query_date(request, 'start_date'), _query_date(request, 'end_date'),
+            )
+        return response
+
     def get_permissions(self):
-        if self.action in ['destroy']:
+        # Only shop administrators can cancel, edit or delete a sale. Sellers ring sales up
+        # and read their own, but cannot undo one (which would hand stock and cash back).
+        if self.action in ['destroy', 'update', 'partial_update', 'cancel']:
             permission_classes = [permissions.IsAuthenticated, IsAdminUser]
-        elif self.action in ['update', 'partial_update']:
-            permission_classes = [permissions.IsAuthenticated, IsSellerOrAdmin]
         else:
             permission_classes = [permissions.IsAuthenticated]
         return [permission() for permission in permission_classes]
@@ -240,6 +313,10 @@ class SaleViewSet(viewsets.ModelViewSet):
             paginated_response = self.get_paginated_response(serializer.data)
             # Add analytics to paginated response
             paginated_response.data['analytics'] = response_data
+            paginated_response.data['summary'] = period_summary(
+                sales, Sale.objects.filter(seller=request.user),
+                _as_date(start_date), _as_date(end_date),
+            )
             return paginated_response
         
         # Non-paginated response
@@ -306,19 +383,14 @@ class SaleViewSet(viewsets.ModelViewSet):
 
     @action(detail=True, methods=['post'])
     def cancel(self, request, pk=None):
-        """Cancel a sale and restore stock"""
+        """Cancel a pending sale and restore its stock"""
         sale = self.get_object()
-        
-        # Check permissions
-        if request.user.role != 'admin' and sale.seller != request.user:
+
+        # A completed sale is final: the cash has been taken and it is in the reports.
+        # Only a pending (unpaid) sale can be called off, which puts its stock back.
+        if sale.status != 'pending':
             return Response(
-                {'error': 'You can only cancel your own sales'}, 
-                status=status.HTTP_403_FORBIDDEN
-            )
-        
-        if sale.status not in ['pending', 'completed']:
-            return Response(
-                {'error': f'Cannot cancel {sale.status} sale'}, 
+                {'error': f'Only pending sales can be cancelled; this sale is {sale.status}.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
 
@@ -328,6 +400,10 @@ class SaleViewSet(viewsets.ModelViewSet):
                 product = Product.objects.select_for_update().get(id=item.product.id)
                 product.stock += item.quantity
                 product.save(update_fields=['stock'])
+                record_movement(
+                    product, 'return', item.quantity, user=request.user,
+                    unit_price=item.unit_price, reference=f'Cancelled {sale.receipt_number}',
+                )
             
             # Update sale status
             sale.status = 'cancelled'

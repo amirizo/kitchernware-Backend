@@ -1,4 +1,4 @@
-from django.db import models
+from django.db import IntegrityError, models, transaction
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from django.core.exceptions import ValidationError
@@ -19,6 +19,7 @@ class Sale(models.Model):
         ('cash', 'Cash'),
     )
 
+    vendor = models.ForeignKey('vendors.Vendor', on_delete=models.PROTECT, related_name='sales')
     seller = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sales')
     customer_name = models.CharField(max_length=255, blank=True)
     customer_phone = models.CharField(max_length=20, blank=True)
@@ -33,7 +34,8 @@ class Sale(models.Model):
     change_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
 
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
-    receipt_number = models.CharField(max_length=50, unique=True)
+    # Unique within a shop (see Meta.constraints), not across the platform
+    receipt_number = models.CharField(max_length=50)
     notes = models.TextField(blank=True)
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -46,6 +48,10 @@ class Sale(models.Model):
             models.Index(fields=['status']),
             models.Index(fields=['-created_at']),
             models.Index(fields=['receipt_number']),
+            models.Index(fields=['vendor', 'status', '-created_at'], name='sales_vendor_status_idx'),
+        ]
+        constraints = [
+            models.UniqueConstraint(fields=['vendor', 'receipt_number'], name='unique_receipt_per_vendor'),
         ]
 
     def clean(self):
@@ -56,11 +62,21 @@ class Sale(models.Model):
         if self.payment_method != 'cash':
             raise ValidationError("Only cash payments are accepted")
 
+    RECEIPT_ATTEMPTS = 5
+
+    def _new_receipt_number(self):
+        """A receipt number not yet used by this shop."""
+        prefix = f"RCP-{timezone.now().strftime('%Y%m%d')}-"
+        while True:
+            number = f"{prefix}{random.randint(10000, 99999)}"
+            if not Sale.objects.filter(vendor_id=self.vendor_id, receipt_number=number).exists():
+                return number
+
     def save(self, *args, **kwargs):
-        # Auto-generate receipt number
-        if not self.receipt_number:
-            self.receipt_number = f"RCP-{timezone.now().strftime('%Y%m%d')}-{random.randint(10000, 99999)}"
-        
+        generated = not self.receipt_number
+        if generated:
+            self.receipt_number = self._new_receipt_number()
+
         # Ensure payment method is cash
         self.payment_method = 'cash'
         
@@ -69,7 +85,24 @@ class Sale(models.Model):
             self.change_amount = self.cash_received - self.total
         
         self.clean()
-        super().save(*args, **kwargs)
+        if not generated:
+            super().save(*args, **kwargs)
+            return
+
+        # Two tills in the same shop can pick the same free number at the same moment; the
+        # database constraint rejects the second one, so draw again. The savepoint keeps the
+        # surrounding transaction (the rest of the sale) usable after a rejected insert.
+        for attempt in range(self.RECEIPT_ATTEMPTS):
+            try:
+                with transaction.atomic():
+                    super().save(*args, **kwargs)
+                return
+            except IntegrityError:
+                if attempt == self.RECEIPT_ATTEMPTS - 1 or not Sale.objects.filter(
+                    vendor_id=self.vendor_id, receipt_number=self.receipt_number
+                ).exists():
+                    raise  # out of attempts, or a different constraint failed
+                self.receipt_number = self._new_receipt_number()
 
     def __str__(self):
         return f"Sale {self.receipt_number} - TZS {self.total:,.2f}"
@@ -82,6 +115,8 @@ class SaleItem(models.Model):
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     total_price = models.DecimalField(max_digits=12, decimal_places=2)
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # Cost price at the time of sale, so profit reports stay correct when cost prices change later
+    unit_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 
     class Meta:
         ordering = ['-sale__created_at']
@@ -100,6 +135,8 @@ class SaleItem(models.Model):
     def save(self, *args, **kwargs):
         # Calculate total price
         self.total_price = (self.unit_price * self.quantity) - self.discount
+        if self.unit_cost is None and self.product_id:
+            self.unit_cost = self.product.cost_price
         
         # Validate data
         self.clean()

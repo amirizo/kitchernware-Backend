@@ -1,17 +1,19 @@
 from rest_framework import serializers
+from apps.inventory.movements import record as record_movement
 from django.db import transaction
 from .models import Sale, SaleItem
 from apps.products.models import Product
 from apps.products.serializers import ProductListSerializer
 from apps.notifications.models import Notification
 from apps.users.models import User
+from apps.core.tenancy import same_vendor
 
 
 def create_low_stock_notification(product):
     """Create notification when product stock is low"""
     try:
-        # Get all admin users
-        admin_users = User.objects.filter(role='admin', is_active=True)
+        # The shop's own administrators
+        admin_users = User.objects.filter(role='admin', is_active=True, vendor_id=product.vendor_id)
         
         for admin in admin_users:
             # Check if notification already exists for this product and user
@@ -40,6 +42,9 @@ class SaleItemSerializer(serializers.ModelSerializer):
         model = SaleItem
         fields = ['id', 'product', 'product_detail', 'quantity', 'unit_price', 'total_price', 'discount']
         
+    def validate_product(self, value):
+        return same_vendor(self, value)
+
     def validate(self, data):
         product = data.get('product')
         quantity = data.get('quantity')
@@ -53,8 +58,17 @@ class SaleItemSerializer(serializers.ModelSerializer):
         return data
 
 
+def _seller_name(sale):
+    """The seller's full name, or their email when no name is saved."""
+    seller = sale.seller
+    return (seller.get_full_name() or seller.email) if seller else ''
+
+
 class SaleListSerializer(serializers.ModelSerializer):
-    seller_name = serializers.CharField(source='seller.get_full_name', read_only=True)
+    seller_name = serializers.SerializerMethodField()
+
+    def get_seller_name(self, sale):
+        return _seller_name(sale)
 
     class Meta:
         model = Sale
@@ -67,11 +81,20 @@ class SaleListSerializer(serializers.ModelSerializer):
 
 class SaleDetailSerializer(serializers.ModelSerializer):
     items = SaleItemSerializer(many=True, read_only=True)
-    seller_name = serializers.CharField(source='seller.get_full_name', read_only=True)
+    seller_name = serializers.SerializerMethodField()
+
+    def get_seller_name(self, sale):
+        return _seller_name(sale)
 
     class Meta:
         model = Sale
         fields = '__all__'
+        # A sale is a financial record: editing only touches the customer details and notes.
+        # Status changes go through the complete / cancel actions, which also move the stock.
+        read_only_fields = [
+            'vendor', 'seller', 'subtotal', 'tax', 'discount', 'total', 'payment_method',
+            'cash_received', 'change_amount', 'status', 'receipt_number',
+        ]
 
 
 class SaleCreateSerializer(serializers.ModelSerializer):
@@ -79,7 +102,12 @@ class SaleCreateSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Sale
-        fields = ['customer_name', 'customer_phone', 'subtotal', 'tax', 'discount', 'total', 'cash_received', 'notes', 'items']
+        fields = [
+            'id', 'receipt_number', 'status', 'created_at', 'change_amount',
+            'customer_name', 'customer_phone', 'subtotal', 'tax', 'discount', 'total', 'cash_received', 'notes', 'items',
+        ]
+        # Returned after the sale is rung up, so the till can show and print the receipt
+        read_only_fields = ['id', 'receipt_number', 'status', 'created_at', 'change_amount']
 
     def validate_payment_method(self, value):
         """Ensure only cash payment is allowed"""
@@ -146,8 +174,10 @@ class SaleCreateSerializer(serializers.ModelSerializer):
             # If full payment received, mark as completed
             validated_data['status'] = 'completed'
         
-        # Create the sale
-        sale = Sale.objects.create(seller=self.context['request'].user, **validated_data)
+        # Create the sale in the seller's shop
+        seller = self.context['request'].user
+        validated_data['vendor'] = seller.vendor
+        sale = Sale.objects.create(seller=seller, **validated_data)
 
         # Create sale items and reduce stock
         for item_data in items_data:
@@ -170,6 +200,10 @@ class SaleCreateSerializer(serializers.ModelSerializer):
                 create_low_stock_notification(current_product)
             
             # Create sale item
-            SaleItem.objects.create(sale=sale, **item_data)
+            sale_item = SaleItem.objects.create(sale=sale, **item_data)
+            record_movement(
+                current_product, 'sale', quantity, user=sale.seller,
+                unit_price=sale_item.unit_price, reference=sale.receipt_number,
+            )
 
         return sale

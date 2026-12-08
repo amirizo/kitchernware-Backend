@@ -1,11 +1,19 @@
 from django.core.management.base import BaseCommand
+from django.core.management.base import CommandError
 from apps.categories.models import Category
+from apps.vendors.models import Vendor
 
 
 class Command(BaseCommand):
     help = 'Create sample categories for KitchenWare'
 
+    def add_arguments(self, parser):
+        parser.add_argument('--vendor', help='Shop slug (defaults to the first shop)')
+
     def handle(self, *args, **options):
+        vendor = Vendor.objects.filter(slug=options['vendor']).first() if options.get('vendor') else Vendor.objects.order_by('id').first()
+        if vendor is None:
+            raise CommandError('No shop found. Create one first, or pass --vendor <slug>.')
         # Create parent categories first
         categories_data = [
             # Parent categories (no parent)
@@ -20,6 +28,7 @@ class Command(BaseCommand):
         created_categories = {}
         for cat_data in categories_data:
             category, created = Category.objects.get_or_create(
+                vendor=vendor,
                 name=cat_data['name'],
                 defaults={
                     'description': cat_data['description'],
@@ -75,6 +84,7 @@ class Command(BaseCommand):
             parent_category = created_categories.get(subcat_data['parent'])
             if parent_category:
                 subcategory, created = Category.objects.get_or_create(
+                vendor=vendor,
                     name=subcat_data['name'],
                     defaults={
                         'description': subcat_data['description'],

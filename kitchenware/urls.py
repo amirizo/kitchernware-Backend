@@ -15,6 +15,7 @@ urlpatterns = [
     # API Routes
     path('api/', include([
         path('auth/', include('apps.authentication.urls')),
+        path('vendors/', include('apps.vendors.urls')),
         path('users/', include('apps.users.urls')),
         path('products/', include('apps.products.urls')),
         path('categories/', include('apps.categories.urls')),
@@ -23,6 +24,8 @@ urlpatterns = [
         path('reports/', include('apps.reports.urls')),
         path('settings/', include('apps.settings.urls')),
         path('notifications/', include('apps.notifications.urls')),
+        path('expenses/', include('apps.expenses.urls')),
+        path('purchases/', include('apps.purchases.urls')),
     ])),
 ]
 

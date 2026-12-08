@@ -2,7 +2,7 @@ from rest_framework import permissions, status
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.response import Response
 from django.http import HttpResponse
-from django.db.models import Sum, Count, F, Avg
+from django.db.models import Sum, Count, F, Avg, Q
 from django.utils import timezone
 from datetime import datetime, timedelta
 import csv
@@ -11,15 +11,71 @@ from apps.sales.models import Sale, SaleItem
 from apps.products.models import Product
 from apps.users.models import User
 from apps.core.permissions import IsAdminUser
+from apps.core.tenancy import current_vendor
+from django.db.models.functions import TruncDate, TruncMonth, TruncWeek
+from datetime import date
+
+
+def _parse_day(value):
+    """Accepts 'YYYY-MM-DD' or an ISO datetime; returns a date or raises ValueError."""
+    value = (value or '').strip()
+    if not value:
+        return None
+    return datetime.fromisoformat(value).date() if 'T' in value else date.fromisoformat(value)
+
+
+def _filter_dates(qs, start, end, field='created_at'):
+    """Inclusive on both days (an end date of the 5th includes sales made on the 5th)."""
+    if start:
+        qs = qs.filter(**{f'{field}__date__gte': start})
+    if end:
+        qs = qs.filter(**{f'{field}__date__lte': end})
+    return qs
+
+
+def _trend(sales, start, end, period='daily'):
+    """Revenue and sale count per day / week / month, with empty periods filled in as 0."""
+    trunc = {'weekly': TruncWeek, 'monthly': TruncMonth}.get(period, TruncDate)
+    rows = sales.annotate(p=trunc('created_at')).values('p').annotate(revenue=Sum('total'), count=Count('id'))
+    found = {}
+    for r in rows:
+        key = r['p'].date() if hasattr(r['p'], 'date') and callable(r['p'].date) else r['p']
+        found[key] = (float(r['revenue'] or 0), r['count'])
+    if not found and not (start and end):
+        return []
+    first = start or min(found)
+    last = end or max(found)
+
+    def align(d):
+        if period == 'weekly':
+            return d - timedelta(days=d.weekday())
+        if period == 'monthly':
+            return d.replace(day=1)
+        return d
+
+    def step(d):
+        if period == 'weekly':
+            return d + timedelta(days=7)
+        if period == 'monthly':
+            return (d.replace(day=28) + timedelta(days=4)).replace(day=1)
+        return d + timedelta(days=1)
+
+    out, cur, last = [], align(first), align(last)
+    while cur <= last and len(out) < 400:
+        revenue, count = found.get(cur, (0.0, 0))
+        out.append({'period': cur.isoformat(), 'revenue': revenue, 'count': count})
+        cur = step(cur)
+    return out
 
 
 @api_view(['GET'])
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def dashboard_stats(request):
     """Get enhanced dashboard statistics"""
-    all_sales = Sale.objects.all()
+    vendor = current_vendor(request)
+    all_sales = Sale.objects.filter(vendor=vendor)
     completed_sales = all_sales.filter(status='completed')
-    products = Product.objects.all()
+    products = Product.objects.filter(vendor=vendor)
 
     # Sales by status
     sales_by_status = {}
@@ -39,7 +95,7 @@ def dashboard_stats(request):
         'total_products': products.count(),
         'low_stock_count': products.filter(stock__lte=F('min_stock')).count(),
         'out_of_stock_count': products.filter(stock=0).count(),
-        'total_sellers': User.objects.filter(role='seller').count(),
+        'total_sellers': User.objects.filter(role='seller', vendor=vendor).count(),
         'sales_by_status': sales_by_status,
         'inventory_summary': {
             'total_stock_value': float(sum(p.price * p.stock for p in products)),
@@ -47,6 +103,23 @@ def dashboard_stats(request):
             'potential_profit': float(sum((p.price - p.cost_price) * p.stock for p in products)),
         }
     }
+    today = timezone.localdate()
+    # Today's takings in the shop's time zone, with yesterday for comparison
+    todays = _filter_dates(completed_sales, today, today)
+    yesterday = today - timedelta(days=1)
+    stats['today'] = {
+        'date': today.isoformat(),
+        'revenue': float(todays.aggregate(total=Sum('total'))['total'] or 0),
+        'sales': todays.count(),
+        'yesterday_revenue': float(
+            _filter_dates(completed_sales, yesterday, yesterday).aggregate(total=Sum('total'))['total'] or 0
+        ),
+    }
+    start = today - timedelta(days=29)
+    stats['revenue_trend'] = _trend(_filter_dates(completed_sales, start, today), start, today, 'daily')
+    low = products.filter(stock__gt=0, stock__lte=F('min_stock')).count()
+    out = products.filter(stock__lte=0).count()
+    stats['stock_health'] = {'in_stock': products.count() - low - out, 'low_stock': low, 'out_of_stock': out}
     return Response(stats)
 
 
@@ -54,25 +127,22 @@ def dashboard_stats(request):
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def sales_report(request):
     """Get detailed sales report with summary"""
+    vendor = current_vendor(request)
     start_date = request.query_params.get('start_date')
     end_date = request.query_params.get('end_date')
     export_format = request.query_params.get('format')
+    period = request.query_params.get('period', 'daily')
+    seller_id = request.query_params.get('seller_id')
 
-    sales = Sale.objects.filter(status='completed')
+    try:
+        start, end = _parse_day(start_date), _parse_day(end_date)
+    except ValueError:
+        return Response({'error': 'Invalid date. Use YYYY-MM-DD.'}, status=400)
 
-    if start_date:
-        from datetime import datetime
-        try:
-            sales = sales.filter(created_at__gte=datetime.fromisoformat(start_date))
-        except ValueError:
-            return Response({'error': 'Invalid start_date format. Use ISO format.'}, status=400)
-    
-    if end_date:
-        from datetime import datetime
-        try:
-            sales = sales.filter(created_at__lte=datetime.fromisoformat(end_date))
-        except ValueError:
-            return Response({'error': 'Invalid end_date format. Use ISO format.'}, status=400)
+    all_sales = _filter_dates(Sale.objects.filter(vendor=vendor), start, end)
+    if seller_id:
+        all_sales = all_sales.filter(seller_id=seller_id)
+    sales = all_sales.filter(status='completed')
 
     # Sales Summary
     summary = {
@@ -84,21 +154,14 @@ def sales_report(request):
         'average_sale': float(sales.aggregate(avg=Avg('total'))['avg'] or 0),
         'total_items_sold': sum([item.quantity for sale in sales for item in sale.items.all()]),
         'payment_methods': {
-            'cash': {
-                'count': sales.filter(payment_method='cash').count(),
-                'amount': float(sales.filter(payment_method='cash').aggregate(total=Sum('total'))['total'] or 0)
-            }
+            row['payment_method']: {'count': row['count'], 'amount': float(row['amount'] or 0)}
+            for row in sales.values('payment_method').annotate(count=Count('id'), amount=Sum('total'))
         }
     }
 
     # Sales by status breakdown
     status_breakdown = {}
-    all_sales = Sale.objects.all()
-    if start_date:
-        all_sales = all_sales.filter(created_at__gte=datetime.fromisoformat(start_date))
-    if end_date:
-        all_sales = all_sales.filter(created_at__lte=datetime.fromisoformat(end_date))
-    
+
     for status, status_label in Sale.STATUS_CHOICES:
         status_sales = all_sales.filter(status=status)
         status_breakdown[status] = {
@@ -107,7 +170,6 @@ def sales_report(request):
         }
 
     # Top performing products
-    from django.db.models import Count
     top_products = SaleItem.objects.filter(sale__in=sales).values(
         'product__name', 'product__sku'
     ).annotate(
@@ -120,6 +182,8 @@ def sales_report(request):
         'summary': summary,
         'status_breakdown': status_breakdown,
         'top_products': list(top_products),
+        'trend': _trend(sales, start, end, period),
+        'period': period,
         'date_range': {
             'start_date': start_date,
             'end_date': end_date
@@ -140,13 +204,23 @@ def sales_report(request):
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def seller_performance(request):
     """Get enhanced seller performance report with ranking"""
+    vendor = current_vendor(request)
     export_format = request.query_params.get('format')
     
-    sellers = User.objects.filter(role='seller')
+    try:
+        start = _parse_day(request.query_params.get('start_date'))
+        end = _parse_day(request.query_params.get('end_date'))
+    except ValueError:
+        return Response({'error': 'Invalid date. Use YYYY-MM-DD.'}, status=400)
+
+    # Everyone who sells: sellers, plus administrators who have rung up sales at the till
+    sellers = User.objects.filter(vendor=vendor).filter(
+        Q(role='seller') | Q(role='admin', sales__isnull=False)
+    ).distinct()
     sellers_data = []
 
     for seller in sellers:
-        sales = Sale.objects.filter(seller=seller, status='completed')
+        sales = _filter_dates(Sale.objects.filter(seller=seller, status='completed'), start, end).order_by('-created_at')
         total_revenue = float(sales.aggregate(total=Sum('total'))['total'] or 0)
         total_sales = sales.count()
         avg_sale = float(sales.aggregate(avg=Avg('total'))['avg'] or 0)
@@ -162,8 +236,9 @@ def seller_performance(request):
         
         sellers_data.append({
             'id': seller.id,
-            'name': seller.get_full_name(),
+            'name': seller.get_full_name() or seller.email,
             'email': seller.email,
+            'role': seller.role,
             'employee_id': seller.employee_id,
             'department': seller.department,
             'total_sales': total_sales,
@@ -215,9 +290,10 @@ def seller_performance(request):
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def inventory_report(request):
     """Get enhanced inventory report with financial metrics"""
+    vendor = current_vendor(request)
     export_format = request.query_params.get('format')
     
-    products = Product.objects.all()
+    products = Product.objects.filter(vendor=vendor)
     
     # Calculate financial metrics
     total_stock_value = float(sum(p.price * p.stock for p in products))
@@ -247,7 +323,7 @@ def inventory_report(request):
             'unit_price': float(p.price),
             'stock_value': float(p.price * p.stock),
             'profit_margin': p.profit_margin
-        } for p in products.order_by('-stock')[:10]
+        } for p in products.annotate(value=F('price') * F('stock')).order_by('-value')[:10]
     ]
     
     report = {
@@ -291,11 +367,12 @@ def inventory_report(request):
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def export_sales_report(request):
     """Export sales report as CSV"""
+    vendor = current_vendor(request)
     start_date = request.query_params.get('start_date')
     end_date = request.query_params.get('end_date')
     
     # Build queryset
-    sales = Sale.objects.filter(status='completed').select_related('seller').prefetch_related('items__product')
+    sales = Sale.objects.filter(vendor=vendor, status='completed').select_related('seller').prefetch_related('items__product')
     
     if start_date:
         try:
@@ -353,7 +430,8 @@ def _export_sales_csv(sales):
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def export_products_report(request):
     """Export products/inventory report as CSV"""
-    products = Product.objects.select_related('category').all()
+    vendor = current_vendor(request)
+    products = Product.objects.filter(vendor=vendor).select_related('category')
     return _export_products_csv(products)
 
 
@@ -402,9 +480,10 @@ def _export_products_csv(products):
 @permission_classes([permissions.IsAuthenticated, IsAdminUser])
 def export_users_report(request):
     """Export users report as CSV"""
+    vendor = current_vendor(request)
     role_filter = request.query_params.get('role')
     
-    users = User.objects.all()
+    users = User.objects.filter(vendor=vendor)
     if role_filter:
         users = users.filter(role=role_filter)
     
@@ -585,3 +664,21 @@ def _export_inventory_report(products, format_type, report_data):
         ])
     
     return response
+
+
+@api_view(['GET'])
+@permission_classes([permissions.IsAuthenticated, IsAdminUser])
+def profit_and_loss(request):
+    """Profit & loss for ?start_date=YYYY-MM-DD&end_date=YYYY-MM-DD (default: this month). ?export=xlsx downloads it."""
+    vendor = current_vendor(request)
+    from . import pnl
+    start, end = pnl.period_from(request.query_params)
+    report = pnl.build(vendor, start, end)
+    if request.query_params.get('export') == 'xlsx':
+        response = HttpResponse(
+            pnl.to_xlsx(report, company=vendor.name),
+            content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        )
+        response['Content-Disposition'] = f'attachment; filename="profit-and-loss_{start}_{end}.xlsx"'
+        return response
+    return Response(report)

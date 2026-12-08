@@ -1,0 +1,9 @@
+# Python
+venv/
+__pycache__/
+*.pyc
+
+# Local data, logs and secrets
+.env
+*.log
+*.out

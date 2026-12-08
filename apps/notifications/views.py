@@ -16,8 +16,8 @@ class NotificationViewSet(viewsets.ModelViewSet):
 
     def get_queryset(self):
         user = self.request.user
-        if user.role == 'admin':
-            return Notification.objects.all()
+        if user.role == 'admin' and user.vendor_id:
+            return Notification.objects.filter(user__vendor_id=user.vendor_id)
         return Notification.objects.filter(user=user)
 
     def get_permissions(self):
