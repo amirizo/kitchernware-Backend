@@ -7,3 +7,11 @@ __pycache__/
 .env
 *.log
 *.out
+
+# Local database (contains real user and sales data)
+db.sqlite3
+
+# Editor backups and OS junk
+.history/
+.DS_Store
+Thumbs.db
