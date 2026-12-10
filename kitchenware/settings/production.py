@@ -64,16 +64,10 @@ CORS_EXPOSE_HEADERS = [
 # Cache preflight requests for 1 hour
 CORS_PREFLIGHT_MAX_AGE = 3600
 
-# Database for production (SQLite)
-DATABASES = {
-    "default": {
-        "ENGINE": "django.db.backends.sqlite3",
-        "NAME": os.path.join(BASE_DIR, "db.sqlite3"),
-        "OPTIONS": {
-            "timeout": 60,
-        },
-    }
-}
+# Database: PostgreSQL from base.py (DB_* settings in the server's .env).
+# Keep connections open between requests instead of reconnecting every time.
+DATABASES["default"]["CONN_MAX_AGE"] = 60
+DATABASES["default"]["CONN_HEALTH_CHECKS"] = True
 
 # Static files configuration with WhiteNoise
 STATIC_URL = "/static/"

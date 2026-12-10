@@ -315,24 +315,24 @@ class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         summary = {
             'total': len(rows),
             'create': sum(r['action'] == 'create' for r in rows),
-            'update': sum(r['action'] == 'update' for r in rows),
             'error': sum(r['action'] == 'error' for r in rows),
+            'new_categories': importer.new_category_names(rows),
         }
         return Response({'summary': summary, 'rows': [importer.serialize_row(r) for r in rows]})
 
     @action(detail=False, methods=['post'])
     def import_commit(self, request):
-        """Create/restock products from the file. Rows with errors are skipped.
-        Categories are not set by import; they're chosen when editing a product."""
+        """Create a product for every valid row in the file. Rows with errors are skipped.
+        Categories in the file that don't exist yet are created."""
         try:
             rows = self._import_file(request)
         except importer.ImportFileError as exc:
             return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
-        created, updated = importer.commit(rows, request.user, current_vendor(request))
+        created, new_categories = importer.commit(rows, request.user, current_vendor(request))
         return Response({
             'created': len(created),
-            'updated': len(updated),
             'skipped': sum(1 for r in rows if r['errors']),
+            'categories_created': [c.name for c in new_categories],
             'created_products': ProductListSerializer(created, many=True, context={'request': request}).data,
         }, status=status.HTTP_201_CREATED)
 
@@ -344,11 +344,11 @@ class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         wb = Workbook()
         ws = wb.active
         ws.title = 'Products'
-        ws.append(['Date', 'Product description', 'Units', 'Price', 'Quantity', 'Sale price'])
+        ws.append(['Date', 'Category', 'Product description', 'Units', 'Price', 'Quantity', 'Sale price'])
         for c in ws[1]:
             c.font = Font(bold=True)
-        ws.append(['2026-12-01', 'Non-stick frying pan 28cm - Aluminium, induction ready', 'pcs', 30000, 12, 45000])
-        for col, width in zip('ABCDEF', (12, 50, 8, 12, 10, 12)):
+        ws.append(['2026-12-01', 'Pans', 'Non-stick frying pan 28cm - Aluminium, induction ready', 'pcs', 30000, 12, 45000])
+        for col, width in zip('ABCDEFG', (12, 16, 50, 8, 12, 10, 12)):
             ws.column_dimensions[col].width = width
         buf = io.BytesIO()
         wb.save(buf)
