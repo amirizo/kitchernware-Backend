@@ -40,8 +40,18 @@ class UserCreateUpdateSerializer(serializers.ModelSerializer):
         fields = [
             'username', 'email', 'password', 'first_name', 'last_name', 'phone',
             'address', 'role', 'avatar', 'employee_id', 'department', 'hire_date',
-            'salary', 'commission_rate'
+            'salary', 'commission_rate', 'is_active'
         ]
+        # Sign-in is by email; a username is made from it when none is given
+        extra_kwargs = {'username': {'required': False}}
+
+    def _unique_username(self, email):
+        base = (email.split('@')[0] or 'user')[:140]
+        candidate, n = base, 1
+        while User.objects.filter(username=candidate).exists():
+            n += 1
+            candidate = f'{base}{n}'
+        return candidate
 
     def validate_role(self, value):
         # Shop admins manage their own team; platform administrators are created separately
@@ -59,6 +69,8 @@ class UserCreateUpdateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         password = validated_data.pop('password', None)
+        if not validated_data.get('username'):
+            validated_data['username'] = self._unique_username(validated_data.get('email', ''))
         user = User.objects.create_user(**validated_data)
         if password:
             user.set_password(password)
