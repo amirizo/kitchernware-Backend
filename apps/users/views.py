@@ -11,6 +11,9 @@ class UserViewSet(VendorScopedMixin, viewsets.ModelViewSet):
     """A shop's team. Administrators see and manage only their own shop's members."""
     queryset = User.objects.select_related('vendor')
     permission_classes = [permissions.IsAuthenticated]
+    filterset_fields = ['role', 'is_active']
+    search_fields = ['first_name', 'last_name', 'username', 'email', 'phone', 'employee_id']
+    ordering_fields = ['date_joined', 'first_name', 'last_name', 'email']
 
     def get_serializer_class(self):
         if self.action in ['create', 'update', 'partial_update']:
