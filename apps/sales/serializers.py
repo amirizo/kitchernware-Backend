@@ -1,3 +1,5 @@
+from decimal import Decimal
+
 from rest_framework import serializers
 from apps.inventory.movements import record as record_movement
 from django.db import transaction
@@ -7,6 +9,7 @@ from apps.products.serializers import ProductListSerializer
 from apps.notifications.models import Notification
 from apps.users.models import User
 from apps.core.tenancy import same_vendor
+from apps.offers.models import running_offer
 
 
 def create_low_stock_notification(product):
@@ -40,7 +43,10 @@ class SaleItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = SaleItem
-        fields = ['id', 'product', 'product_detail', 'quantity', 'unit_price', 'total_price', 'discount']
+        fields = ['id', 'product', 'product_detail', 'quantity', 'unit_price', 'total_price', 'discount',
+                  'offer_discount', 'offer_label']
+        # Worked out here: each item carries its offer plus its share of the sale's discount
+        read_only_fields = ['total_price', 'discount', 'offer_discount', 'offer_label']
         
     def validate_product(self, value):
         return same_vendor(self, value)
@@ -56,6 +62,21 @@ class SaleItemSerializer(serializers.ModelSerializer):
                 )
         
         return data
+
+
+def split_discount(discount, amounts):
+    """
+    Share a sale's discount over its lines in proportion to their amounts, to the cent, so that
+    profit per product and category counts it. The shares always add up to the discount.
+    """
+    whole = sum(amounts)
+    shares, running, given = [], Decimal('0'), Decimal('0')
+    for amount in amounts:
+        running += amount
+        upto = (discount * running / whole).quantize(Decimal('0.01')) if whole else Decimal('0')
+        shares.append(upto - given)
+        given = upto
+    return shares
 
 
 def _seller_name(sale):
@@ -130,6 +151,9 @@ class SaleCreateSerializer(serializers.ModelSerializer):
             if not quantity or quantity <= 0:
                 raise serializers.ValidationError("Quantity must be greater than 0.")
             
+            if not product.is_active:
+                raise serializers.ValidationError(f"{product.name} is archived and can't be sold.")
+
             # Check stock availability
             if product.stock < quantity:
                 raise serializers.ValidationError(
@@ -146,8 +170,49 @@ class SaleCreateSerializer(serializers.ModelSerializer):
 
     def validate(self, data):
         """Additional validation for the entire sale"""
+        user = self.context['request'].user
+        discount = data.get('discount') or Decimal('0')
+
+        # Sellers charge the listed price; lowering it would be a discount that skips the limit
+        if user.role != 'admin':
+            for item in data['items']:
+                if item['unit_price'] != item['product'].price:
+                    raise serializers.ValidationError({'items': [
+                        f"The price of {item['product'].name} is now TSh {item['product'].price:,.0f}. "
+                        "Refresh the page and try again."
+                    ]})
+
+        # Totals are worked out here rather than trusted from the till
+        subtotal = offers = Decimal('0')
+        for item in data['items']:
+            subtotal += item['unit_price'] * item['quantity']
+            offer = running_offer(item['product'])
+            off = offer.discount_for(item['unit_price'], item['quantity']) if offer else Decimal('0')
+            item['offer_discount'] = off
+            item['offer_label'] = offer.label if off else ''
+            offers += off
+        # `discount` is what the cashier takes off by hand, on top of the products' offers
+        after_offers = subtotal - offers
+        if discount < 0:
+            raise serializers.ValidationError({'discount': ['Discount cannot be negative.']})
+        if discount > after_offers:
+            raise serializers.ValidationError({'discount': ['The discount is more than the sale.']})
+        if user.role != 'admin':
+            limit = user.vendor.max_seller_discount
+            if discount * 100 > after_offers * limit:
+                raise serializers.ValidationError({'discount': [
+                    f'You can give up to {limit}% off.' if limit else 'Only an administrator can give a discount.'
+                ]})
+        total = after_offers - discount + (data.get('tax') or Decimal('0'))
+        if data['total'] != total:
+            # The customer was shown another amount, e.g. an offer started or ended meanwhile
+            raise serializers.ValidationError({'total': [
+                'Prices or offers have changed. Check the new total and try again.'
+            ]})
+        # Saved as one figure: offers plus the manual discount
+        data.update(subtotal=subtotal, discount=offers + discount, total=total)
+
         cash_received = data.get('cash_received')
-        total = data.get('total')
         
         # If cash received is provided, it should be >= total
         if cash_received is not None and cash_received < total:
@@ -179,8 +244,11 @@ class SaleCreateSerializer(serializers.ModelSerializer):
         validated_data['vendor'] = seller.vendor
         sale = Sale.objects.create(seller=seller, **validated_data)
 
+        manual = sale.discount - sum(i['offer_discount'] for i in items_data)
+        shares = split_discount(manual, [i['unit_price'] * i['quantity'] - i['offer_discount'] for i in items_data])
+
         # Create sale items and reduce stock
-        for item_data in items_data:
+        for item_data, share in zip(items_data, shares):
             product = item_data['product']
             quantity = item_data['quantity']
             
@@ -200,7 +268,7 @@ class SaleCreateSerializer(serializers.ModelSerializer):
                 create_low_stock_notification(current_product)
             
             # Create sale item
-            sale_item = SaleItem.objects.create(sale=sale, **item_data)
+            sale_item = SaleItem.objects.create(sale=sale, discount=item_data['offer_discount'] + share, **item_data)
             record_movement(
                 current_product, 'sale', quantity, user=sale.seller,
                 unit_price=sale_item.unit_price, reference=sale.receipt_number,

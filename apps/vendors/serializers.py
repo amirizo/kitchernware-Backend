@@ -107,7 +107,7 @@ class ShopProfileSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Vendor
-        fields = ['id', 'name', 'slug', 'email', 'phone', 'address', 'is_active', 'created_at']
+        fields = ['id', 'name', 'slug', 'email', 'phone', 'address', 'max_seller_discount', 'is_active', 'created_at']
         read_only_fields = ['id', 'slug', 'is_active', 'created_at']
 
 

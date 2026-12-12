@@ -152,7 +152,9 @@ def parse(upload, vendor):
         sale_price = _decimal(cell(row, 'sale_price'))
         qty_raw = _decimal(cell(row, 'quantity'))
         received = _date(cell(row, 'date'))
-        unit = str(cell(row, 'unit') or '').strip()[:20] or 'pcs'
+        unit = str(cell(row, 'unit') or '').strip().lower()[:20]
+        if unit in ('', 'pc', 'piece', 'pieces'):
+            unit = 'pcs'
         category = ' '.join(str(cell(row, 'category') or '').split())[:100]
 
         errors = []

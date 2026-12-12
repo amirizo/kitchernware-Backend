@@ -1,3 +1,4 @@
+from django.core.validators import MaxValueValidator
 from django.db import models
 from django.utils.text import slugify
 
@@ -12,6 +13,8 @@ class Vendor(models.Model):
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=30, blank=True)
     address = models.TextField(blank=True)
+    # Biggest discount a seller may give on a sale, as a percentage. 0: only administrators give discounts.
+    max_seller_discount = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
     # Suspended shops cannot sign in; their data is kept
     is_active = models.BooleanField(default=True)
     notes = models.TextField(blank=True, help_text='Internal notes, visible to platform admins only')

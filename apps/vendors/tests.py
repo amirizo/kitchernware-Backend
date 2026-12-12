@@ -99,7 +99,7 @@ class IsolationTests(ShopFixture):
         seller = self.client_for(a['seller'])
         res = seller.post('/api/sales/', {
             'subtotal': '100', 'total': '100', 'cash_received': '100',
-            'items': [{'product': a['product'].id, 'quantity': 2, 'unit_price': '50', 'total_price': '100'}],
+            'items': [{'product': a['product'].id, 'quantity': 1, 'unit_price': '100', 'total_price': '100'}],
         }, format='json')
         self.assertEqual(res.status_code, 201, res.content)
         sale = Sale.objects.get()

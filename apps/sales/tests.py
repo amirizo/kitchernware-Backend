@@ -178,6 +178,73 @@ class CreateResponseTests(TestCase):
         self.assertEqual(Decimal(res.data['change_amount']), Decimal('300'))
 
 
+class DiscountTests(TestCase):
+    """A discount comes off the whole sale; sellers may give up to the shop's limit."""
+
+    def setUp(self):
+        from apps.products.models import Product
+        self.shop = Vendor.objects.create(name='Shop A', max_seller_discount=10)
+        self.admin = User.objects.create_user(
+            username='adm', email='adm@example.com', password='x', vendor=self.shop, role='admin')
+        self.seller = User.objects.create_user(
+            username='sel', email='sel@example.com', password='x', vendor=self.shop, role='seller')
+        make = lambda name, price: Product.objects.create(
+            vendor=self.shop, name=name, sku=name, price=Decimal(price), cost_price=Decimal('50'), stock=50)
+        self.pan, self.cup = make('Pan', '100'), make('Cup', '200')
+
+    def sell(self, user, discount, cash='1000', pan_price='100', **extra):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(user)
+        # 1 x 100 + 1 x 200 = 300
+        return client.post('/api/sales/', {
+            'subtotal': '300', 'tax': '0', 'discount': discount, 'total': str(300 - int(discount)), 'cash_received': cash,
+            'items': [
+                {'product': self.pan.id, 'quantity': 1, 'unit_price': pan_price},
+                {'product': self.cup.id, 'quantity': 1, 'unit_price': '200'},
+            ], **extra,
+        }, format='json')
+
+    def test_seller_within_the_limit(self):
+        res = self.sell(self.seller, '30')
+        self.assertEqual(res.status_code, 201, res.content)
+        sale = Sale.objects.get(pk=res.data['id'])
+        self.assertEqual((sale.subtotal, sale.discount, sale.total), (Decimal('300'), Decimal('30'), Decimal('270')))
+        self.assertEqual(sale.change_amount, Decimal('730'))
+        # Each product carries its share
+        self.assertEqual(sale.items.get(product=self.pan).total_price, Decimal('90'))
+        self.assertEqual(sale.items.get(product=self.cup).total_price, Decimal('180'))
+
+    def test_seller_over_the_limit_is_refused(self):
+        res = self.sell(self.seller, '31')
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('10%', str(res.data))
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_seller_cannot_discount_when_the_limit_is_zero(self):
+        self.shop.max_seller_discount = 0
+        self.shop.save()
+        self.assertEqual(self.sell(self.seller, '1').status_code, 400)
+        self.assertEqual(self.sell(self.seller, '0').status_code, 201)
+
+    def test_seller_cannot_lower_the_price_instead(self):
+        self.assertEqual(self.sell(self.seller, '0', pan_price='10').status_code, 400)
+
+    def test_admin_has_no_limit_but_cannot_go_below_zero(self):
+        self.assertEqual(self.sell(self.admin, '200').status_code, 201)
+        self.assertEqual(self.sell(self.admin, '301').status_code, 400)
+        self.assertEqual(self.sell(self.admin, '-5').status_code, 400)
+
+    def test_cash_is_checked_against_the_discounted_total(self):
+        self.assertEqual(self.sell(self.seller, '30', cash='270').status_code, 201)
+        self.assertEqual(self.sell(self.seller, '30', cash='269').status_code, 400)
+
+    def test_shares_add_up_exactly(self):
+        from apps.sales.serializers import split_discount
+        shares = split_discount(Decimal('100'), [Decimal('1')] * 3)
+        self.assertEqual(sum(shares), Decimal('100'))
+
+
 class AdminSellingTests(TestCase):
     """Administrators can ring up sales, and then show up in seller performance."""
 

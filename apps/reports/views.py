@@ -75,7 +75,7 @@ def dashboard_stats(request):
     vendor = current_vendor(request)
     all_sales = Sale.objects.filter(vendor=vendor)
     completed_sales = all_sales.filter(status='completed')
-    products = Product.objects.filter(vendor=vendor)
+    products = Product.objects.filter(vendor=vendor, is_active=True)  # archived ones are left out
 
     # Sales by status
     sales_by_status = {}
@@ -293,7 +293,7 @@ def inventory_report(request):
     vendor = current_vendor(request)
     export_format = request.query_params.get('format')
     
-    products = Product.objects.filter(vendor=vendor)
+    products = Product.objects.filter(vendor=vendor, is_active=True)  # archived ones are left out
     
     # Calculate financial metrics
     total_stock_value = float(sum(p.price * p.stock for p in products))
@@ -431,7 +431,7 @@ def _export_sales_csv(sales):
 def export_products_report(request):
     """Export products/inventory report as CSV"""
     vendor = current_vendor(request)
-    products = Product.objects.filter(vendor=vendor).select_related('category')
+    products = Product.objects.filter(vendor=vendor, is_active=True).select_related('category')
     return _export_products_csv(products)
 
 

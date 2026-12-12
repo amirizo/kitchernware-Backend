@@ -110,11 +110,15 @@ class Sale(models.Model):
 
 class SaleItem(models.Model):
     sale = models.ForeignKey(Sale, related_name='items', on_delete=models.CASCADE)
-    product = models.ForeignKey('products.Product', on_delete=models.CASCADE, related_name='sale_items')
+    # PROTECT: deleting a sold product would rewrite past receipts and profit reports
+    product = models.ForeignKey('products.Product', on_delete=models.PROTECT, related_name='sale_items')
     quantity = models.IntegerField()
     unit_price = models.DecimalField(max_digits=10, decimal_places=2)
     total_price = models.DecimalField(max_digits=12, decimal_places=2)
     discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    # The part of `discount` that came from the product's offer, and what the offer was called
+    offer_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    offer_label = models.CharField(max_length=60, blank=True, default='')
     # Cost price at the time of sale, so profit reports stay correct when cost prices change later
     unit_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 

@@ -44,6 +44,93 @@ class AutomaticSkuTests(TestCase):
         self.assertEqual(res.status_code, 400)
         self.assertEqual(Product.objects.get(pk=pid).sku, 'PAN-01')
 
+    def test_extra_details_are_saved_and_listed_for_editing(self):
+        pid = self.create().data['id']
+        details = {'length': '30', 'width': '20', 'height': '5', 'weight': '1.5',
+                   'brand': 'Tefal', 'material': 'Steel', 'supplier': 'Kariakoo'}
+        res = self.client.put(f'/api/products/{pid}/', {
+            'name': 'Frying pan', 'sku': 'PAN-01', 'price': '25000', 'cost_price': '15000', **details,
+        }, format='multipart')
+        self.assertEqual(res.status_code, 200, res.content)
+        # The edit form is filled from the list, so the list must carry every editable detail
+        listed = self.client.get('/api/products/').data
+        row = next(r for r in listed['results'] if r['id'] == pid)
+        for field in ('length', 'width', 'height', 'weight'):
+            self.assertEqual(Decimal(row[field]), Decimal(details[field]))
+        for field in ('brand', 'material', 'supplier'):
+            self.assertEqual(row[field], details[field])
+
+    def test_delete(self):
+        pid = self.create().data['id']
+        self.assertEqual(self.client.delete(f'/api/products/{pid}/').status_code, 204)
+        self.assertFalse(Product.objects.filter(pk=pid).exists())
+
+    def test_sold_product_is_refused_and_the_sale_is_untouched(self):
+        from apps.sales.models import Sale, SaleItem
+        pid = self.create().data['id']
+        sale = Sale.objects.create(vendor=self.shop, seller=self.admin, subtotal=100, total=100, status='completed')
+        SaleItem.objects.create(sale=sale, product_id=pid, quantity=1, unit_price=100)
+        res = self.client.delete(f'/api/products/{pid}/')
+        self.assertEqual(res.status_code, 409)
+        self.assertIn('sold', res.data['error'])
+        self.assertTrue(Product.objects.filter(pk=pid).exists())
+        self.assertEqual(sale.items.count(), 1)
+
+    def test_product_on_a_purchase_is_refused_with_a_reason(self):
+        from django.utils import timezone
+        from apps.purchases.models import Purchase, PurchaseItem
+        from apps.purchases.models import Supplier
+        pid = self.create().data['id']
+        purchase = Purchase.objects.create(
+            vendor=self.shop, number=1, purchase_date=timezone.localdate(),
+            supplier=Supplier.objects.create(vendor=self.shop, name='Kariakoo'))
+        PurchaseItem.objects.create(purchase=purchase, product_id=pid, quantity=1, unit_cost=1, total_cost=1)
+        res = self.client.delete(f'/api/products/{pid}/')
+        self.assertEqual(res.status_code, 409)
+        self.assertIn('purchase', res.data['error'])
+        self.assertTrue(Product.objects.filter(pk=pid).exists())
+
+    def test_archive_takes_it_off_the_lists_and_the_pos_until_restored(self):
+        res = self.create(sku='PAN-01')
+        pid = res.data['id']
+        product = Product.objects.get(pk=pid)
+
+        def listed(**params):
+            return [r['id'] for r in self.client.get('/api/products/', params).data['results']]
+
+        def sell():
+            return self.client.post('/api/sales/', {
+                'subtotal': '25000', 'total': '25000', 'cash_received': '25000',
+                'items': [{'product': pid, 'quantity': 1, 'unit_price': '25000'}]}, format='json')
+
+        self.assertEqual(sell().status_code, 201)
+        self.assertEqual(self.client.delete(f'/api/products/{pid}/').status_code, 409)
+        self.assertEqual(self.client.post(f'/api/products/{pid}/archive/', {}, format='json').status_code, 200)
+        self.assertEqual(listed(), [])
+        self.assertEqual(listed(is_active='false'), [pid])
+        self.assertEqual(self.client.get('/api/products/barcode/', {'code': product.barcode}).status_code, 404)
+        self.assertEqual(sell().status_code, 400)
+        self.assertEqual(self.client.get('/api/reports/dashboard/').data['total_products'], 0)
+        # Editing it doesn't put it back on sale
+        self.client.put(f'/api/products/{pid}/', {
+            'name': 'Frying pan', 'sku': 'PAN-01', 'price': '25000', 'cost_price': '15000', 'stock': 5,
+            'is_active': 'true'}, format='multipart')
+        # Its page and its sales history are still there
+        self.assertEqual(self.client.get(f'/api/products/{pid}/').data['is_active'], False)
+        self.assertEqual(product.sale_items.count(), 1)
+
+        self.assertEqual(self.client.post(f'/api/products/{pid}/restore/', {}, format='json').status_code, 200)
+        self.assertEqual(listed(), [pid])
+        self.assertEqual(sell().status_code, 201)
+
+    def test_sellers_cannot_archive(self):
+        pid = self.create().data['id']
+        seller = User.objects.create_user(
+            username='sel', email='sel@example.com', password='x', vendor=self.shop, role='seller')
+        client = APIClient()
+        client.force_authenticate(seller)
+        self.assertEqual(client.post(f'/api/products/{pid}/archive/').status_code, 403)
+
 
 class ImportCategoryTests(TestCase):
     """The Category column is used; categories the shop doesn't have are created once."""

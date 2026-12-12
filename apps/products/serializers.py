@@ -12,7 +12,25 @@ class ProductImageSerializer(serializers.ModelSerializer):
         fields = ['id', 'image', 'is_primary', 'alt_text', 'created_at']
 
 
+class OfferField(serializers.Field):
+    """The offer running on the product today (read-only), or null."""
+
+    def __init__(self, **kwargs):
+        super().__init__(source='*', read_only=True, **kwargs)
+
+    def to_representation(self, product):
+        from apps.offers.models import running_offer
+        offer = running_offer(product)
+        if not offer:
+            return None
+        return {
+            'kind': offer.kind, 'buy': offer.buy, 'get': offer.get,
+            'value': float(offer.value) if offer.value is not None else None, 'label': offer.label,
+        }
+
+
 class ProductListSerializer(serializers.ModelSerializer):
+    offer = OfferField()
     category = CategorySerializer(read_only=True)
     primary_image = serializers.URLField(read_only=True)
     dimensions = serializers.CharField(read_only=True)
@@ -23,12 +41,13 @@ class ProductListSerializer(serializers.ModelSerializer):
         fields = [
             'id', 'name', 'description', 'sku', 'category', 'price', 'cost_price',
             'stock', 'min_stock', 'unit', 'is_active', 'primary_image',
-            'weight', 'dimensions', 'material', 'brand', 'supplier', 'barcode', 'received_date',
-            'profit_margin', 'created_at', 'updated_at'
+            'weight', 'length', 'width', 'height', 'dimensions', 'material', 'brand', 'supplier', 'barcode', 'received_date',
+            'profit_margin', 'offer', 'created_at', 'updated_at'
         ]
 
 
 class ProductDetailSerializer(serializers.ModelSerializer):
+    offer = OfferField()
     category = CategorySerializer(read_only=True)
     images = ProductImageSerializer(many=True, read_only=True)
     dimensions = serializers.CharField(read_only=True)
@@ -42,7 +61,9 @@ class ProductDetailSerializer(serializers.ModelSerializer):
 class ProductCreateUpdateSerializer(serializers.ModelSerializer):
     class Meta:
         model = Product
-        exclude = ['vendor', 'created_by', 'created_at', 'updated_at']
+        # is_active only changes through the archive / restore actions. A form that leaves it out would
+        # otherwise count as "off" and archive the product.
+        exclude = ['vendor', 'created_by', 'created_at', 'updated_at', 'is_active']
         extra_kwargs = {
             'category': {'required': False, 'allow_null': True},
             # Optional when creating: left out, the product's barcode becomes its SKU

@@ -20,7 +20,7 @@ from apps.core.tenancy import VendorScopedMixin, current_vendor
 
 
 class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
-    queryset = Product.objects.select_related('category', 'created_by').prefetch_related('images')
+    queryset = Product.objects.select_related('category', 'created_by', 'offer').prefetch_related('images')
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [django_filters.rest_framework.DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
     filterset_class = ProductFilter
@@ -40,15 +40,49 @@ class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         # upload_images is open to sellers too: they photograph products from their phones
         if self.action in ['create', 'update', 'partial_update', 'destroy',
                            'import_preview', 'import_commit', 'import_template', 'insights',
-                           'stock', 'count_stock', 'delete_image', 'set_primary_image']:
+                           'stock', 'count_stock', 'delete_image', 'set_primary_image',
+                           'archive', 'restore']:
             permission_classes = [permissions.IsAuthenticated, IsAdminUser]
         else:
             permission_classes = [permissions.IsAuthenticated]
         return [permission() for permission in permission_classes]
 
+    def filter_queryset(self, queryset):
+        queryset = super().filter_queryset(queryset)
+        # Archived products stay out of every list (and so off the POS) unless asked for with is_active
+        if self.action == 'list' and 'is_active' not in self.request.query_params:
+            queryset = queryset.filter(is_active=True)
+        return queryset
+
+    @action(detail=True, methods=['post'])
+    def archive(self, request, pk=None):
+        """Take a product out of sale and out of the lists, keeping its sales, purchases and photos."""
+        return self._set_active(False)
+
+    @action(detail=True, methods=['post'])
+    def restore(self, request, pk=None):
+        """Bring an archived product back."""
+        return self._set_active(True)
+
+    def _set_active(self, active):
+        product = self.get_object()
+        product.is_active = active
+        product.save(update_fields=['is_active', 'updated_at'])
+        return Response({'id': product.id, 'is_active': active})
+
+    def destroy(self, request, *args, **kwargs):
+        try:
+            return super().destroy(request, *args, **kwargs)
+        except models.ProtectedError:
+            if self.get_object().sale_items.exists():
+                reason = "This product has been sold, so it can't be deleted."
+            else:
+                reason = "This product is on a supplier purchase, so it can't be deleted."
+            return Response({'error': reason}, status=status.HTTP_409_CONFLICT)
+
     @action(detail=False, methods=['get'])
     def low_stock(self, request):
-        low_stock_products = self.get_queryset().filter(stock__lte=models.F('min_stock'))
+        low_stock_products = self.get_queryset().filter(is_active=True, stock__lte=models.F('min_stock'))
         serializer = ProductListSerializer(low_stock_products, many=True)
         return Response(serializer.data)
 
@@ -57,7 +91,7 @@ class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         if not IsAdminUser().has_permission(request, self):
             self.permission_denied(request)
 
-        products = self.get_queryset()
+        products = self.get_queryset().filter(is_active=True)
         total_products = products.count()
         total_selling_value = sum(p.price * p.stock for p in products) if products else 0
         total_cost_value = sum(p.cost_price * p.stock for p in products) if products else 0
@@ -138,6 +172,8 @@ class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         product = self.get_queryset().filter(barcode=code).first() or self.get_queryset().filter(sku=code).first()
         if not product:
             return Response({'error': f'No product has barcode {code}'}, status=status.HTTP_404_NOT_FOUND)
+        if not product.is_active:
+            return Response({'error': f'{product.name} is archived.'}, status=status.HTTP_404_NOT_FOUND)
         return Response(ProductDetailSerializer(product, context={'request': request}).data)
 
     def _import_file(self, request):
