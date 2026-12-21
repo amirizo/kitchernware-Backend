@@ -1,3 +1,5 @@
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from rest_framework import viewsets, permissions, status
 from rest_framework.decorators import action
 from rest_framework.response import Response
@@ -25,7 +27,8 @@ class UserViewSet(VendorScopedMixin, viewsets.ModelViewSet):
     def get_permissions(self):
         # Editing someone else's account (role, pay, status) is for shop administrators only;
         # people edit themselves through update_profile
-        if self.action in ['create', 'destroy', 'list', 'retrieve', 'insights', 'update', 'partial_update', 'sellers']:
+        if self.action in ['create', 'destroy', 'list', 'retrieve', 'insights', 'update', 'partial_update', 'sellers',
+                           'reset_password']:
             permission_classes = [IsAdminUser]
         else:
             permission_classes = [permissions.IsAuthenticated]
@@ -56,6 +59,23 @@ class UserViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         user.set_password(new_password)
         user.save()
         return Response({'detail': 'Password changed successfully'})
+
+    @action(detail=True, methods=['post'])
+    def reset_password(self, request, pk=None):
+        """A shop administrator sets a new password for a member of their own shop (e.g. one who
+        forgot theirs). Their own password is changed from the profile, which asks for the old one."""
+        member = self.get_object()  # only members of the admin's own shop are found
+        if member.pk == request.user.pk:
+            return Response({'detail': 'Change your own password from your profile.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        new_password = request.data.get('new_password') or ''
+        try:
+            validate_password(new_password, user=member)
+        except DjangoValidationError as e:
+            return Response({'new_password': list(e.messages)}, status=status.HTTP_400_BAD_REQUEST)
+        member.set_password(new_password)
+        member.save(update_fields=['password'])
+        return Response({'detail': 'Password reset.'})
 
     @action(detail=False, methods=['get'])
     def sellers(self, request):

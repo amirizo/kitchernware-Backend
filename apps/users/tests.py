@@ -38,6 +38,32 @@ class TeamListFilterTests(TestCase):
         # What the page asks for
         self.assertEqual(self.names(role='seller', ordering='-date_joined', page_size=20), ['asha', 'juma'])
 
+    def reset(self, username, password='Kitchen-2026!'):
+        member = User.objects.get(username=username)
+        return self.client.post(f'/api/users/{member.id}/reset_password/', {'new_password': password}, format='json')
+
+    def test_admin_resets_a_sellers_password(self):
+        self.assertEqual(self.reset('asha').status_code, 200)
+        self.assertTrue(User.objects.get(username='asha').check_password('Kitchen-2026!'))
+        # The seller can sign in with it
+        res = APIClient().post('/api/auth/login/', {'email': 'asha@example.com', 'password': 'Kitchen-2026!'}, format='json')
+        self.assertEqual(res.status_code, 200)
+
+    def test_reset_password_is_checked_and_limited(self):
+        res = self.reset('asha', '123')  # too short and all digits
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('new_password', res.data)
+        self.assertTrue(User.objects.get(username='asha').check_password('x'))
+        # Not another shop's member, not yourself, not by a seller
+        self.assertEqual(self.reset('stranger').status_code, 404)
+        self.assertEqual(self.reset('boss').status_code, 400)
+        seller = APIClient()
+        seller.force_authenticate(User.objects.get(username='asha'))
+        juma = User.objects.get(username='juma')
+        res = seller.post(f'/api/users/{juma.id}/reset_password/', {'new_password': 'Kitchen-2026!'}, format='json')
+        self.assertEqual(res.status_code, 403)
+        self.assertTrue(User.objects.get(username='juma').check_password('x'))
+
     def test_category_status_filter(self):
         from apps.categories.models import Category
         shop = Vendor.objects.get(name='Shop A')
