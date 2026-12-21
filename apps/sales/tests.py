@@ -221,11 +221,11 @@ class DiscountTests(TestCase):
         self.assertIn('10%', str(res.data))
         self.assertEqual(Sale.objects.count(), 0)
 
-    def test_seller_cannot_discount_when_the_limit_is_zero(self):
+    def test_a_zero_limit_means_sellers_have_no_limit(self):
         self.shop.max_seller_discount = 0
         self.shop.save()
-        self.assertEqual(self.sell(self.seller, '1').status_code, 400)
-        self.assertEqual(self.sell(self.seller, '0').status_code, 201)
+        self.assertEqual(self.sell(self.seller, '200').status_code, 201)
+        self.assertEqual(self.sell_lines(self.seller, '50', '100').status_code, 201)
 
     def test_seller_cannot_lower_the_price_instead(self):
         self.assertEqual(self.sell(self.seller, '0', pan_price='10').status_code, 400)

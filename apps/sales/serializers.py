@@ -236,12 +236,11 @@ class SaleCreateSerializer(serializers.ModelSerializer):
         if discount > after_offers - by_item:
             raise serializers.ValidationError({'discount': ['The discount is more than the sale.']})
         if user.role != 'admin':
-            # The shop's limit covers every hand discount together, per line and on the sale
+            # Sellers can always discount. A shop limit above 0 caps every hand discount together,
+            # per line and on the sale; 0 means no limit
             limit = user.vendor.max_seller_discount
-            if (discount + by_item) * 100 > after_offers * limit:
-                raise serializers.ValidationError({'discount': [
-                    f'You can give up to {limit}% off.' if limit else 'Only an administrator can give a discount.'
-                ]})
+            if limit and (discount + by_item) * 100 > after_offers * limit:
+                raise serializers.ValidationError({'discount': [f'You can give up to {limit}% off.']})
         total = after_offers - by_item - discount + (data.get('tax') or Decimal('0'))
         if data['total'] != total:
             # The customer was shown another amount, e.g. an offer started or ended meanwhile
