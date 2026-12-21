@@ -104,11 +104,29 @@ class ShopSignupSerializer(VendorCreateSerializer):
 
 class ShopProfileSerializer(serializers.ModelSerializer):
     """The signed-in user's own shop. Only its administrators may change it."""
+    # Send a file to set it, or null to remove it
+    logo = serializers.ImageField(required=False, allow_null=True)
 
     class Meta:
         model = Vendor
-        fields = ['id', 'name', 'slug', 'email', 'phone', 'address', 'max_seller_discount', 'is_active', 'created_at']
+        fields = ['id', 'name', 'slug', 'email', 'phone', 'address', 'logo', 'max_seller_discount', 'is_active', 'created_at']
         read_only_fields = ['id', 'slug', 'is_active', 'created_at']
+
+    def validate_logo(self, value):
+        if value and value.size > LOGO_MAX_BYTES:
+            raise serializers.ValidationError('The logo must be 2 MB or smaller.')
+        return value
+
+    def update(self, instance, validated_data):
+        old = instance.logo.name if instance.logo else None
+        shop = super().update(instance, validated_data)
+        # Don't leave the replaced file behind
+        if 'logo' in validated_data and old and old != (shop.logo.name if shop.logo else None):
+            shop.logo.storage.delete(old)
+        return shop
+
+
+LOGO_MAX_BYTES = 2 * 1024 * 1024
 
 
 class VendorSummarySerializer(serializers.ModelSerializer):
@@ -116,4 +134,4 @@ class VendorSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Vendor
-        fields = ['id', 'name', 'slug']
+        fields = ['id', 'name', 'slug', 'logo']

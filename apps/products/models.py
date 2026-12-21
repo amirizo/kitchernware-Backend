@@ -76,7 +76,9 @@ class Product(models.Model):
 
     @property
     def primary_image(self):
-        image = self.images.filter(is_primary=True).first()
+        # Read from images.all() so lists that prefetch the images don't run a query per product.
+        # Same pick as before: the newest image marked primary (the model orders newest first).
+        image = next((i for i in self.images.all() if i.is_primary), None)
         return image.image.url if image else None
 
     @property

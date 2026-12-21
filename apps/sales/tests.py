@@ -244,6 +244,58 @@ class DiscountTests(TestCase):
         shares = split_discount(Decimal('100'), [Decimal('1')] * 3)
         self.assertEqual(sum(shares), Decimal('100'))
 
+    def sell_lines(self, user, pan_off, cup_off, discount='0', cash='1000'):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(user)
+        total = 300 - int(pan_off) - int(cup_off) - int(discount)
+        return client.post('/api/sales/', {
+            'subtotal': '300', 'tax': '0', 'discount': discount, 'total': str(total), 'cash_received': cash,
+            'items': [
+                {'product': self.pan.id, 'quantity': 1, 'unit_price': '100', 'discount': pan_off},
+                {'product': self.cup.id, 'quantity': 1, 'unit_price': '200', 'discount': cup_off},
+            ],
+        }, format='json')
+
+    def test_discount_on_one_product(self):
+        res = self.sell_lines(self.seller, '20', '0')
+        self.assertEqual(res.status_code, 201, res.content)
+        sale = Sale.objects.get(pk=res.data['id'])
+        self.assertEqual((sale.discount, sale.total), (Decimal('20'), Decimal('280')))
+        # It stays on that product, not shared out
+        self.assertEqual(sale.items.get(product=self.pan).total_price, Decimal('80'))
+        self.assertEqual(sale.items.get(product=self.cup).total_price, Decimal('200'))
+
+    def test_product_and_sale_discounts_together(self):
+        res = self.sell_lines(self.admin, '50', '0', discount='25')
+        self.assertEqual(res.status_code, 201, res.content)
+        sale = Sale.objects.get(pk=res.data['id'])
+        self.assertEqual((sale.discount, sale.total), (Decimal('75'), Decimal('225')))
+        # The sale's 25 is shared 50:200 over what is left of each line
+        self.assertEqual(sale.items.get(product=self.pan).total_price, Decimal('45'))
+        self.assertEqual(sale.items.get(product=self.cup).total_price, Decimal('180'))
+        # Which product was discounted by hand is kept apart from the shared discount
+        self.assertEqual(sale.items.get(product=self.pan).line_discount, Decimal('50'))
+        self.assertEqual(sale.items.get(product=self.cup).line_discount, Decimal('0'))
+        lines = {i['product']: i['line_discount'] for i in self.client_detail(sale)['items']}
+        self.assertEqual(Decimal(lines[self.pan.id]), Decimal('50'))
+
+    def client_detail(self, sale):
+        from rest_framework.test import APIClient
+        client = APIClient()
+        client.force_authenticate(self.admin)
+        return client.get(f'/api/sales/{sale.id}/').data
+
+    def test_seller_limit_counts_product_discounts(self):
+        # 10% of 300 is 30, across every line and the sale together
+        self.assertEqual(self.sell_lines(self.seller, '20', '10').status_code, 201)
+        self.assertEqual(self.sell_lines(self.seller, '20', '0', discount='11').status_code, 400)
+
+    def test_product_discount_cannot_exceed_its_price(self):
+        self.assertEqual(self.sell_lines(self.admin, '101', '0').status_code, 400)
+        self.assertEqual(self.sell_lines(self.admin, '-1', '0').status_code, 400)
+        self.assertEqual(Sale.objects.count(), 0)
+
 
 class AdminSellingTests(TestCase):
     """Administrators can ring up sales, and then show up in seller performance."""

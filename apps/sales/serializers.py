@@ -40,13 +40,15 @@ def create_low_stock_notification(product):
 
 class SaleItemSerializer(serializers.ModelSerializer):
     product_detail = ProductListSerializer(source='product', read_only=True)
+    # Sent: what the cashier takes off this line by hand. Saved and returned: everything taken off
+    # the line, i.e. its offer, that hand discount and its share of the sale's discount.
+    discount = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, default=Decimal('0'))
 
     class Meta:
         model = SaleItem
         fields = ['id', 'product', 'product_detail', 'quantity', 'unit_price', 'total_price', 'discount',
-                  'offer_discount', 'offer_label']
-        # Worked out here: each item carries its offer plus its share of the sale's discount
-        read_only_fields = ['total_price', 'discount', 'offer_discount', 'offer_label']
+                  'offer_discount', 'offer_label', 'line_discount']
+        read_only_fields = ['total_price', 'offer_discount', 'offer_label', 'line_discount']
         
     def validate_product(self, value):
         return same_vendor(self, value)
@@ -87,16 +89,41 @@ def _seller_name(sale):
 
 class SaleListSerializer(serializers.ModelSerializer):
     seller_name = serializers.SerializerMethodField()
+    # Units sold in the sale, and the first few products with their photo, for the sales list
+    items_count = serializers.SerializerMethodField()
+    products = serializers.SerializerMethodField()
+    product_count = serializers.SerializerMethodField()
+
+    PREVIEW = 3
 
     def get_seller_name(self, sale):
         return _seller_name(sale)
+
+    def get_items_count(self, sale):
+        # items.all() uses the view's prefetch: no query per sale
+        return sum(item.quantity for item in sale.items.all())
+
+    def get_product_count(self, sale):
+        """Different products in the sale (products lists only the first few)."""
+        return len({item.product_id for item in sale.items.all()})
+
+    def get_products(self, sale):
+        seen, out = set(), []
+        for item in sale.items.all():
+            if item.product_id in seen:
+                continue
+            seen.add(item.product_id)
+            out.append({'id': item.product_id, 'name': item.product.name, 'image': item.product.primary_image})
+            if len(out) == self.PREVIEW:
+                break
+        return out
 
     class Meta:
         model = Sale
         fields = [
             'id', 'receipt_number', 'seller', 'seller_name', 'customer_name',
             'subtotal', 'tax', 'discount', 'total', 'payment_method',
-            'status', 'created_at'
+            'status', 'created_at', 'items_count', 'products', 'product_count',
         ]
 
 
@@ -183,34 +210,46 @@ class SaleCreateSerializer(serializers.ModelSerializer):
                     ]})
 
         # Totals are worked out here rather than trusted from the till
-        subtotal = offers = Decimal('0')
+        subtotal = offers = by_item = Decimal('0')
         for item in data['items']:
-            subtotal += item['unit_price'] * item['quantity']
+            line = item['unit_price'] * item['quantity']
+            subtotal += line
             offer = running_offer(item['product'])
             off = offer.discount_for(item['unit_price'], item['quantity']) if offer else Decimal('0')
             item['offer_discount'] = off
             item['offer_label'] = offer.label if off else ''
             offers += off
-        # `discount` is what the cashier takes off by hand, on top of the products' offers
+            # What the cashier takes off this one line by hand, after its offer
+            own = item.pop('discount', None) or Decimal('0')
+            if own < 0:
+                raise serializers.ValidationError({'items': ['Discount cannot be negative.']})
+            if own > line - off:
+                raise serializers.ValidationError({'items': [
+                    f"The discount on {item['product'].name} is more than its price."
+                ]})
+            item['line_discount'] = own
+            by_item += own
+        # `discount` is what the cashier takes off the whole sale by hand, on top of offers and line discounts
         after_offers = subtotal - offers
         if discount < 0:
             raise serializers.ValidationError({'discount': ['Discount cannot be negative.']})
-        if discount > after_offers:
+        if discount > after_offers - by_item:
             raise serializers.ValidationError({'discount': ['The discount is more than the sale.']})
         if user.role != 'admin':
+            # The shop's limit covers every hand discount together, per line and on the sale
             limit = user.vendor.max_seller_discount
-            if discount * 100 > after_offers * limit:
+            if (discount + by_item) * 100 > after_offers * limit:
                 raise serializers.ValidationError({'discount': [
                     f'You can give up to {limit}% off.' if limit else 'Only an administrator can give a discount.'
                 ]})
-        total = after_offers - discount + (data.get('tax') or Decimal('0'))
+        total = after_offers - by_item - discount + (data.get('tax') or Decimal('0'))
         if data['total'] != total:
             # The customer was shown another amount, e.g. an offer started or ended meanwhile
             raise serializers.ValidationError({'total': [
                 'Prices or offers have changed. Check the new total and try again.'
             ]})
-        # Saved as one figure: offers plus the manual discount
-        data.update(subtotal=subtotal, discount=offers + discount, total=total)
+        # Saved as one figure: offers plus every hand discount
+        data.update(subtotal=subtotal, discount=offers + by_item + discount, total=total)
 
         cash_received = data.get('cash_received')
         
@@ -244,11 +283,16 @@ class SaleCreateSerializer(serializers.ModelSerializer):
         validated_data['vendor'] = seller.vendor
         sale = Sale.objects.create(seller=seller, **validated_data)
 
-        manual = sale.discount - sum(i['offer_discount'] for i in items_data)
-        shares = split_discount(manual, [i['unit_price'] * i['quantity'] - i['offer_discount'] for i in items_data])
+        # The sale-wide discount is shared over the lines by what they cost after their own discounts
+        own = [i.pop('line_discount', Decimal('0')) for i in items_data]
+        manual = sale.discount - sum(i['offer_discount'] for i in items_data) - sum(own)
+        shares = split_discount(manual, [
+            i['unit_price'] * i['quantity'] - i['offer_discount'] - mine for i, mine in zip(items_data, own)
+        ])
+        shares = [share + mine for share, mine in zip(shares, own)]
 
         # Create sale items and reduce stock
-        for item_data, share in zip(items_data, shares):
+        for item_data, share, mine in zip(items_data, shares, own):
             product = item_data['product']
             quantity = item_data['quantity']
             
@@ -268,7 +312,9 @@ class SaleCreateSerializer(serializers.ModelSerializer):
                 create_low_stock_notification(current_product)
             
             # Create sale item
-            sale_item = SaleItem.objects.create(sale=sale, discount=item_data['offer_discount'] + share, **item_data)
+            sale_item = SaleItem.objects.create(
+                sale=sale, discount=item_data['offer_discount'] + share, line_discount=mine, **item_data,
+            )
             record_movement(
                 current_product, 'sale', quantity, user=sale.seller,
                 unit_price=sale_item.unit_price, reference=sale.receipt_number,

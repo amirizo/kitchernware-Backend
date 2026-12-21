@@ -8,7 +8,7 @@ User = get_user_model()
 
 def vendor_summary(user):
     v = user.vendor
-    return {'id': v.id, 'name': v.name, 'slug': v.slug} if v else None
+    return {'id': v.id, 'name': v.name, 'slug': v.slug, 'logo': v.logo.url if v.logo else None} if v else None
 
 
 def user_payload(user):

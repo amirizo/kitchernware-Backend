@@ -217,3 +217,115 @@ class ImportCategoryTests(TestCase):
         self.client.post('/api/products/import_commit/', {'file': self.sheet(rows)}, format='multipart')
         product = Product.objects.get(vendor=self.shop)
         self.assertEqual((product.name, product.description), ('Cups - Cream', ''))
+
+
+class ProductListCacheTests(TestCase):
+    """The POS product list is cached per shop, and anything that changes what it shows clears it at once."""
+
+    URL = '/api/products/?page_size=100&in_stock=true&page=1'
+
+    def setUp(self):
+        from django.core.cache import cache
+        cache.clear()
+        self.shop = Vendor.objects.create(name='Shop A', max_seller_discount=0)
+        self.other = Vendor.objects.create(name='Shop B')
+        self.seller = User.objects.create_user(username='s', email='s@example.com', password='x', vendor=self.shop, role='seller')
+        self.admin = User.objects.create_user(username='a', email='a@example.com', password='x', vendor=self.shop, role='admin')
+        self.other_seller = User.objects.create_user(username='o', email='o@example.com', password='x', vendor=self.other, role='seller')
+        with self.captureOnCommitCallbacks(execute=True):
+            self.pan = Product.objects.create(vendor=self.shop, name='Pan', sku='PAN', price=Decimal('100'), cost_price=Decimal('50'), stock=5)
+            Product.objects.create(vendor=self.other, name='Kettle', sku='KET', price=Decimal('80'), cost_price=Decimal('40'), stock=3)
+
+    def get(self, user):
+        client = APIClient()
+        client.force_authenticate(user)
+        res = client.get(self.URL)
+        self.assertEqual(res.status_code, 200, res.content)
+        return res
+
+    def pan_row(self, res):
+        return next(p for p in res.data['results'] if p['id'] == self.pan.id)
+
+    def test_second_load_comes_from_the_cache(self):
+        self.assertEqual(self.get(self.seller)['X-Cache'], 'MISS')
+        with self.assertNumQueries(0):
+            res = self.get(self.seller)
+        self.assertEqual(res['X-Cache'], 'HIT')
+
+    def test_shops_never_see_each_other(self):
+        self.get(self.seller)
+        names = [p['name'] for p in self.get(self.other_seller).data['results']]
+        self.assertEqual(names, ['Kettle'])
+
+    def test_a_sale_shows_the_new_stock_straight_away(self):
+        self.get(self.seller)
+        client = APIClient()
+        client.force_authenticate(self.seller)
+        with self.captureOnCommitCallbacks(execute=True):
+            res = client.post('/api/sales/', {
+                'subtotal': '200', 'tax': '0', 'discount': '0', 'total': '200', 'cash_received': '200',
+                'items': [{'product': self.pan.id, 'quantity': 2, 'unit_price': '100'}],
+            }, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        after = self.get(self.seller)
+        self.assertEqual(after['X-Cache'], 'MISS')
+        self.assertEqual(self.pan_row(after)['stock'], 3)
+
+    def test_price_photo_and_offer_changes_show_straight_away(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.offers.models import Offer
+        from .models import ProductImage
+        import io, shutil, tempfile
+        from PIL import Image
+        from django.test import override_settings
+
+        self.get(self.seller)
+        with self.captureOnCommitCallbacks(execute=True):
+            self.pan.price = Decimal('120')
+            self.pan.save()
+        self.assertEqual(Decimal(str(self.pan_row(self.get(self.seller))['price'])), Decimal('120'))
+
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        buf = io.BytesIO()
+        Image.new('RGB', (4, 4)).save(buf, 'PNG')
+        with override_settings(MEDIA_ROOT=media), self.captureOnCommitCallbacks(execute=True):
+            ProductImage.objects.create(product=self.pan, image=SimpleUploadedFile('p.png', buf.getvalue()), is_primary=True)
+        self.assertIsNotNone(self.pan_row(self.get(self.seller))['primary_image'])
+
+        with self.captureOnCommitCallbacks(execute=True):
+            Offer.objects.create(vendor=self.shop, product=self.pan, kind='percent', value=Decimal('10'))
+        self.assertIsNotNone(self.pan_row(self.get(self.seller))['offer'])
+
+    def test_one_query_for_all_the_photos(self):
+        for i in range(5):
+            Product.objects.create(vendor=self.shop, name=f'Cup {i}', sku=f'CUP{i}', price=Decimal('10'), cost_price=Decimal('5'), stock=1)
+        from django.core.cache import cache
+        cache.clear()
+        client = APIClient()
+        client.force_authenticate(self.seller)
+        client.get(self.URL)  # warms up the auth lookups
+        cache.clear()
+        # Count, products, and one query for every product's images
+        with self.assertNumQueries(3):
+            client.get(self.URL)
+
+
+class StablePagesTests(TestCase):
+    """Products that tie on the sort field still come out once each, across every page."""
+
+    def test_same_created_at_never_repeats_or_drops_a_product(self):
+        from django.utils import timezone
+        shop = Vendor.objects.create(name='Shop T')
+        seller = User.objects.create_user(username='t', email='t@example.com', password='x', vendor=shop, role='seller')
+        for i in range(250):
+            Product.objects.create(vendor=shop, name=f'Item {i}', sku=f'IT{i}', price=Decimal('10'), cost_price=Decimal('5'), stock=1)
+        # As after an import: every product created in the same instant
+        Product.objects.filter(vendor=shop).update(created_at=timezone.now())
+        client = APIClient()
+        client.force_authenticate(seller)
+        ids = []
+        for page in (1, 2, 3):
+            ids += [p['id'] for p in client.get(f'/api/products/?page_size=100&in_stock=true&page={page}').data['results']]
+        self.assertEqual(len(ids), 250)
+        self.assertEqual(len(set(ids)), 250)

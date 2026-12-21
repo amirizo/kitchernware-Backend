@@ -119,6 +119,9 @@ class SaleItem(models.Model):
     # The part of `discount` that came from the product's offer, and what the offer was called
     offer_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     offer_label = models.CharField(max_length=60, blank=True, default='')
+    # The part of `discount` the cashier took off this product by hand (not the offer, not a share of
+    # the whole-sale discount), so the sale's details can say which product was discounted
+    line_discount = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     # Cost price at the time of sale, so profit reports stay correct when cost prices change later
     unit_cost = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 

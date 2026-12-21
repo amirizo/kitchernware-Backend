@@ -63,7 +63,10 @@ def period_summary(sales, base, start, end):
 
 
 class SaleViewSet(VendorScopedMixin, viewsets.ModelViewSet):
-    queryset = Sale.objects.select_related('seller').prefetch_related('items', 'items__product', 'items__product__offer')
+    # Images and categories too: the list shows product photos and the details show each product
+    queryset = Sale.objects.select_related('seller').prefetch_related(
+        'items', 'items__product', 'items__product__offer', 'items__product__images', 'items__product__category',
+    )
     permission_classes = [permissions.IsAuthenticated]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
     search_fields = ['receipt_number', 'customer_name', 'customer_phone']

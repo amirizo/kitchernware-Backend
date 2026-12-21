@@ -6,6 +6,8 @@ class VendorField(serializers.Serializer):
     id = serializers.IntegerField()
     name = serializers.CharField()
     slug = serializers.CharField()
+    # The shop's logo for the sidebar, or null
+    logo = serializers.ImageField(read_only=True)
 
 
 class UserSerializer(serializers.ModelSerializer):

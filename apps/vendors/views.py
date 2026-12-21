@@ -274,8 +274,8 @@ def current_shop(request):
     if request.method in ('PUT', 'PATCH'):
         if request.user.role != 'admin':
             return Response({'detail': 'Only shop administrators can change shop details.'}, status=status.HTTP_403_FORBIDDEN)
-        serializer = ShopProfileSerializer(vendor, data=request.data, partial=True)
+        serializer = ShopProfileSerializer(vendor, data=request.data, partial=True, context={'request': request})
         serializer.is_valid(raise_exception=True)
         serializer.save()
         return Response(serializer.data)
-    return Response(ShopProfileSerializer(vendor).data)
+    return Response(ShopProfileSerializer(vendor, context={'request': request}).data)

@@ -15,6 +15,8 @@ from .serializers import (
 from .filters import ProductFilter
 from . import importer
 from django.http import HttpResponse
+from django.core.cache import cache
+from . import cache as product_cache
 from apps.core.permissions import IsAdminUser
 from apps.core.tenancy import VendorScopedMixin, current_vendor
 
@@ -46,6 +48,21 @@ class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         else:
             permission_classes = [permissions.IsAuthenticated]
         return [permission() for permission in permission_classes]
+
+    def list(self, request, *args, **kwargs):
+        """Product lists are cached per shop and cleared whenever a product changes (see cache.py)."""
+        vendor = current_vendor(request)
+        key = product_cache.list_key(vendor.id, request)
+        data = cache.get(key)
+        if data is not None:
+            response = Response(data)
+            response['X-Cache'] = 'HIT'
+            return response
+        response = super().list(request, *args, **kwargs)
+        if response.status_code == 200:
+            cache.set(key, response.data, product_cache.LIST_TTL)
+        response['X-Cache'] = 'MISS'
+        return response
 
     def filter_queryset(self, queryset):
         queryset = super().filter_queryset(queryset)

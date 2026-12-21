@@ -13,6 +13,8 @@ class Vendor(models.Model):
     email = models.EmailField(blank=True)
     phone = models.CharField(max_length=30, blank=True)
     address = models.TextField(blank=True)
+    # Shown in the app's sidebar for everyone in the shop
+    logo = models.ImageField(upload_to='shop-logos/', blank=True, null=True)
     # Biggest discount a seller may give on a sale, as a percentage. 0: only administrators give discounts.
     max_seller_discount = models.PositiveSmallIntegerField(default=0, validators=[MaxValueValidator(100)])
     # Suspended shops cannot sign in; their data is kept

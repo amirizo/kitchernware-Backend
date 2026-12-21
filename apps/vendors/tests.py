@@ -209,6 +209,57 @@ class PlatformTests(ShopFixture):
         self.assertEqual(seller.patch('/api/vendors/current/', {'name': 'x'}, format='json').status_code, 403)
 
 
+class ShopLogoTests(ShopFixture):
+    """A shop administrator uploads the shop's logo; everyone in the shop gets it with their login."""
+
+    def setUp(self):
+        super().setUp()
+        import shutil, tempfile
+        from django.test import override_settings
+        media = tempfile.mkdtemp()
+        self.addCleanup(shutil.rmtree, media, ignore_errors=True)
+        override = override_settings(MEDIA_ROOT=media)
+        override.enable()
+        self.addCleanup(override.disable)
+
+    @staticmethod
+    def png(name='logo.png'):
+        import io
+        from PIL import Image
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        buf = io.BytesIO()
+        Image.new('RGB', (8, 8), 'red').save(buf, 'PNG')
+        return SimpleUploadedFile(name, buf.getvalue(), content_type='image/png')
+
+    def test_upload_show_at_login_and_remove(self):
+        a = self.shops['a']
+        admin = self.client_for(a['admin'])
+        res = admin.put('/api/vendors/current/', {'logo': self.png()}, format='multipart')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertIn('shop-logos/', res.data['logo'])
+        # The seller sees it at login, the other shop doesn't
+        login = APIClient().post('/api/auth/login/', {'email': a['seller'].email, 'password': PASSWORD}, format='json')
+        self.assertIn('shop-logos/', login.data['user']['vendor']['logo'])
+        other = APIClient().post('/api/auth/login/', {'email': self.shops['b']['seller'].email, 'password': PASSWORD}, format='json')
+        self.assertIsNone(other.data['user']['vendor']['logo'])
+        # Removing it clears it and deletes the file
+        path = Vendor.objects.get(pk=a['vendor'].pk).logo.path
+        res = admin.patch('/api/vendors/current/', {'logo': None}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertIsNone(res.data['logo'])
+        import os
+        self.assertFalse(os.path.exists(path))
+
+    def test_only_admins_and_only_images(self):
+        a = self.shops['a']
+        seller = self.client_for(a['seller'])
+        self.assertEqual(seller.put('/api/vendors/current/', {'logo': self.png()}, format='multipart').status_code, 403)
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        bad = SimpleUploadedFile('logo.png', b'not an image', content_type='image/png')
+        admin = self.client_for(a['admin'])
+        self.assertEqual(admin.put('/api/vendors/current/', {'logo': bad}, format='multipart').status_code, 400)
+
+
 class SignupTests(TestCase):
     def setUp(self):
         from django.core.cache import cache

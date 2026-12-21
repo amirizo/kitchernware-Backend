@@ -195,13 +195,7 @@ EMAIL_HOST_USER = config("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = config("EMAIL_HOST_PASSWORD", default="")
 DEFAULT_FROM_EMAIL = config("DEFAULT_FROM_EMAIL", default="noreply@mpendaemall.com")
 
-# Cache configuration (use local memory cache for shared hosting without Redis)
-CACHES = {
-    "default": {
-        "BACKEND": "django.core.cache.backends.locmem.LocMemCache",
-        "LOCATION": "unique-snowflake",
-    }
-}
+# Cache: set in base.py (Redis when REDIS_CACHE_URL is set in the server's .env, otherwise memory)
 
 # Session configuration - use database sessions for shared hosting
 SESSION_ENGINE = "django.contrib.sessions.backends.db"
