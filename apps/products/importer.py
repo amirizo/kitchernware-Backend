@@ -2,10 +2,13 @@
 Excel / CSV product import.
 
 Expected columns (header names are matched loosely, in any order):
-    Date | Category | Product description | Units | Price | Quantity | Sale price
+    Date | Category | Supplier | Product description | Units | Price | Quantity | Sale price
 
 - Category is optional. It is matched to the shop's categories ignoring case and extra
   spaces; a category the shop doesn't have yet is created during the import.
+- Supplier is optional and works the same way: matched to the shop's suppliers (inactive
+  ones included) and created if the shop doesn't have it yet. It becomes the product's
+  usual supplier.
 
 - "Price" is the cost (buying) price, "Sale price" is the selling price.
 - "Product description" is the product name ("Cup - Cream" stays whole). Text on a second
@@ -26,6 +29,7 @@ from django.db import transaction
 
 from apps.categories.models import Category
 from apps.inventory.models import InventoryTransaction
+from apps.purchases.models import Supplier
 from .models import Product, generate_barcode
 
 MAX_ROWS = 5000
@@ -43,6 +47,8 @@ HEADER_ALIASES = {
     'retailprice': 'sale_price', 'salesprice': 'sale_price',
     'category': 'category', 'categories': 'category', 'categoryname': 'category',
     'productcategory': 'category',
+    'supplier': 'supplier', 'suppliers': 'supplier', 'suppliername': 'supplier', 'vendor': 'supplier',
+    'boughtfrom': 'supplier',
 }
 REQUIRED = ['description', 'sale_price']
 
@@ -156,6 +162,7 @@ def parse(upload, vendor):
         if unit in ('', 'pc', 'piece', 'pieces', 'peace', 'peaces'):
             unit = 'pcs'
         category = ' '.join(str(cell(row, 'category') or '').split())[:100]
+        supplier = ' '.join(str(cell(row, 'supplier') or '').split())[:150]
 
         errors = []
         if not name:
@@ -180,6 +187,7 @@ def parse(upload, vendor):
             'quantity': int(qty_raw) if qty_raw is not None else 0,
             'received_date': received,
             'category': category,
+            'supplier': supplier,
             'errors': errors,
             'action': 'error' if errors else 'create',
         })
@@ -188,8 +196,10 @@ def parse(upload, vendor):
         raise ImportFileError('The sheet has a header row but no products under it.')
 
     known = set(_category_map(vendor))
+    known_suppliers = set(_supplier_map(vendor))
     for r in parsed:
         r['category_is_new'] = bool(r['category']) and _name_key(r['category']) not in known
+        r['supplier_is_new'] = bool(r['supplier']) and _name_key(r['supplier']) not in known_suppliers
     return parsed
 
 
@@ -198,13 +208,27 @@ def _category_map(vendor):
     return {_name_key(c.name): c for c in Category.objects.filter(vendor=vendor).order_by('-id')}
 
 
-def new_category_names(rows):
-    """Categories the import would create, as first written in the file (rows with errors don't count)."""
+def _supplier_map(vendor):
+    """The shop's suppliers by normalised name, inactive ones included (names are unique per shop)."""
+    return {_name_key(s.name): s for s in Supplier.objects.filter(vendor=vendor).order_by('-id')}
+
+
+def _new_names(rows, field):
     names = {}
     for r in rows:
-        if r['category_is_new'] and not r['errors']:
-            names.setdefault(_name_key(r['category']), r['category'])
+        if r[f'{field}_is_new'] and not r['errors']:
+            names.setdefault(_name_key(r[field]), r[field])
     return list(names.values())
+
+
+def new_category_names(rows):
+    """Categories the import would create, as first written in the file (rows with errors don't count)."""
+    return _new_names(rows, 'category')
+
+
+def new_supplier_names(rows):
+    """Suppliers the import would create, as first written in the file (rows with errors don't count)."""
+    return _new_names(rows, 'supplier')
 
 
 def _name_key(name):
@@ -223,9 +247,10 @@ def _unique_sku(barcode, vendor):
 @transaction.atomic
 def commit(rows, user, vendor, default_category=None):
     """Create a new product for every valid row; rows with errors are skipped.
-    Categories named in the file that the shop doesn't have yet are created."""
-    created, new_categories = [], []
+    Categories and suppliers named in the file that the shop doesn't have yet are created."""
+    created, new_categories, new_suppliers = [], [], []
     categories = _category_map(vendor)
+    suppliers = _supplier_map(vendor)
 
     def category_for(name):
         if not name:
@@ -235,6 +260,15 @@ def commit(rows, user, vendor, default_category=None):
             categories[key] = Category.objects.create(vendor=vendor, name=name)
             new_categories.append(categories[key])
         return categories[key]
+
+    def supplier_for(name):
+        if not name:
+            return None
+        key = _name_key(name)
+        if key not in suppliers:
+            suppliers[key] = Supplier.objects.create(vendor=vendor, name=name)
+            new_suppliers.append(suppliers[key])
+        return suppliers[key]
 
     for r in rows:
         if r['errors']:
@@ -247,6 +281,7 @@ def commit(rows, user, vendor, default_category=None):
             sku=_unique_sku(barcode, vendor),
             barcode=barcode,
             category=category_for(r['category']),
+            supplier=supplier_for(r['supplier']),
             price=r['price'],
             cost_price=r['cost_price'] if r['cost_price'] is not None else Decimal('0'),
             stock=r['quantity'],
@@ -269,7 +304,7 @@ def commit(rows, user, vendor, default_category=None):
                 created_by=user,
             )
 
-    return created, new_categories
+    return created, new_categories, new_suppliers
 
 
 def serialize_row(r):

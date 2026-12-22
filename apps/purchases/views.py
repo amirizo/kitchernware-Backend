@@ -2,6 +2,7 @@ from decimal import Decimal
 
 from django.db.models import Count, DecimalField, F, Max, OuterRef, Q, Subquery, Sum, Value
 from django.db.models.functions import Coalesce
+from django.http import HttpResponse
 from django.utils.dateparse import parse_date
 from rest_framework import filters, mixins, permissions, status, viewsets
 from rest_framework.decorators import action
@@ -15,6 +16,7 @@ from .serializers import (
     NewPurchaseSerializer, PurchaseDetailSerializer, PurchaseSerializer, SupplierPaymentSerializer,
     SupplierSerializer,
 )
+from . import importer
 from .services import receive
 
 MONEY = DecimalField(max_digits=14, decimal_places=2)
@@ -156,6 +158,48 @@ class PurchaseViewSet(VendorScopedMixin, mixins.ListModelMixin, mixins.RetrieveM
         serializer.save(purchase=purchase, created_by=request.user)
         data = PurchaseDetailSerializer(self.get_queryset().get(pk=purchase.pk), context=self.get_serializer_context()).data
         return Response(data, status=status.HTTP_201_CREATED)
+
+    def _template_products(self, request):
+        p = request.query_params
+
+        def choice(name):
+            """'3,5,none' -> ([3, 5], True); missing or empty -> None (any)."""
+            parts = [v.strip() for v in (p.get(name) or '').split(',') if v.strip()]
+            if not parts:
+                return None
+            return [int(v) for v in parts if v.isdigit()], importer.NONE in parts
+        return importer.template_products(
+            current_vendor(request), suppliers=choice('supplier'), categories=choice('category'),
+            low_stock=p.get('low_stock') == 'true',
+        )
+
+    @action(detail=False, methods=['get'])
+    def template_count(self, request):
+        """How many products a template with these filters would list."""
+        return Response({'count': self._template_products(request).count()})
+
+    @action(detail=False, methods=['get'])
+    def import_template(self, request):
+        """An Excel file of the shop's products (filtered by supplier, category, low stock) with
+        their SKUs filled in, ready for the quantities of a delivery."""
+        data = importer.build_template(self._template_products(request))
+        response = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        response['Content-Disposition'] = 'attachment; filename="purchase-template.xlsx"'
+        return response
+
+    @action(detail=False, methods=['post'])
+    def import_preview(self, request):
+        """Read a filled-in template (or any sheet with SKU/Product and Quantity) and return the
+        purchase lines it gives. Saves nothing: the form is filled with them and saved as usual."""
+        upload = request.FILES.get('file')
+        if not upload:
+            return Response({'error': 'Choose an Excel or CSV file to upload.'}, status=status.HTTP_400_BAD_REQUEST)
+        if upload.size > 10 * 1024 * 1024:
+            return Response({'error': 'The file is larger than 10 MB.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            return Response(importer.parse(upload, current_vendor(request)))
+        except importer.ImportFileError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
     @action(detail=False, methods=['get'])
     def summary(self, request):

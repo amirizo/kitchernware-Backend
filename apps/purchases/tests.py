@@ -64,7 +64,7 @@ class ReceiveTests(PurchaseFixture):
         self.pot.refresh_from_db()
         self.assertEqual(self.pan.stock, 15)
         self.assertEqual(self.pan.cost_price, Decimal('55'))
-        self.assertEqual(self.pan.supplier, 'Kariakoo Wholesale')
+        self.assertEqual(self.pan.supplier, self.supplier)  # had none, so it takes this one
         self.assertEqual(self.pot.stock, 4)
         moves = InventoryTransaction.objects.filter(reference_number='PUR-00001', transaction_type='purchase')
         self.assertEqual(moves.count(), 2)
@@ -166,9 +166,25 @@ class AccessTests(PurchaseFixture):
         self.assertEqual(c.get(f'/api/purchases/suppliers/{self.supplier.id}/').status_code, 404)
 
 
+class UsualSupplierTests(PurchaseFixture):
+    def test_a_purchase_keeps_the_supplier_chosen_on_the_product(self):
+        usual = Supplier.objects.create(vendor=self.shop, name='Usual One')
+        self.pan.supplier = usual
+        self.pan.save()
+        body = {
+            'supplier': self.supplier.id, 'purchase_date': str(self.today),
+            'items': [{'product': self.pan.id, 'quantity': 2, 'unit_cost': '50'}],
+        }
+        res = self.client_for(self.admin).post('/api/purchases/', body, format='json')
+        self.assertEqual(res.status_code, 201, res.content)
+        self.pan.refresh_from_db()
+        self.assertEqual(self.pan.supplier, usual)
+
+
 class NoSupplierTests(PurchaseFixture):
     def test_purchase_without_supplier(self):
-        self.pan.supplier = 'Old Supplier'
+        old = Supplier.objects.create(vendor=self.shop, name='Old Supplier')
+        self.pan.supplier = old
         self.pan.save()
         body = {
             'purchase_date': str(self.today),
@@ -180,7 +196,7 @@ class NoSupplierTests(PurchaseFixture):
         self.assertIsNone(res.data['supplier_name'])
         self.pan.refresh_from_db()
         self.assertEqual(self.pan.stock, 8)
-        self.assertEqual(self.pan.supplier, 'Old Supplier')  # left alone
+        self.assertEqual(self.pan.supplier, old)  # left alone
 
         # Explicit null works too, and the list/summary cope with it
         body['supplier'] = None
@@ -200,3 +216,140 @@ class NoSupplierTests(PurchaseFixture):
         self.assertEqual(upd.status_code, 200, upd.content)
         self.assertEqual(upd.data['supplier_name'], 'Kariakoo Wholesale')
         self.assertEqual(c.patch(f'/api/purchases/{pid}/', {'supplier': None}, format='json').data['supplier'], None)
+
+
+class PurchaseFileTests(PurchaseFixture):
+    """A template of the shop's products, filled with quantities, fills a new purchase."""
+
+    def setUp(self):
+        super().setUp()
+        from apps.categories.models import Category
+        self.cups = Category.objects.create(vendor=self.shop, name='Cups')
+        self.pan.supplier = self.supplier
+        self.pan.save()
+        self.cup = Product.objects.create(
+            vendor=self.shop, name='Cream cup', sku='2001234567890', barcode='2001234567890', category=self.cups,
+            price=Decimal('50'), cost_price=Decimal('25'), stock=20, min_stock=5)
+        self.admin_client = self.client_for(self.admin)
+
+    def template(self, **params):
+        import io
+        from openpyxl import load_workbook
+        res = self.admin_client.get('/api/purchases/import_template/', params)
+        self.assertEqual(res.status_code, 200)
+        return [list(r) for r in load_workbook(io.BytesIO(res.content)).active.iter_rows(values_only=True)]
+
+    def upload(self, rows, header=('SKU', 'Product', 'Category', 'Unit', 'Quantity', 'Unit cost')):
+        import io
+        from openpyxl import Workbook
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        wb = Workbook()
+        ws = wb.active
+        ws.append(list(header))
+        for r in rows:
+            ws.append(r)
+        buf = io.BytesIO()
+        wb.save(buf)
+        return self.admin_client.post('/api/purchases/import_preview/',
+                                      {'file': SimpleUploadedFile('d.xlsx', buf.getvalue())}, format='multipart')
+
+    def test_template_lists_products_with_their_skus_and_filters(self):
+        rows = self.template()
+        self.assertEqual(rows[0], ['SKU', 'Product', 'Category', 'Unit', 'Quantity', 'Unit cost'])
+        self.assertEqual([r[0] for r in rows[1:]], ['2001234567890', 'PAN-1', 'POT-1'])  # Cups first, then no category
+        self.assertEqual([r[0] for r in self.template(supplier=self.supplier.id)[1:]], ['PAN-1'])
+        self.assertEqual([r[0] for r in self.template(category=self.cups.id)[1:]], ['2001234567890'])
+        # Pan 5 <= 5 and Pot 0 <= 5 are low; the cup (20) is not
+        self.assertEqual([r[0] for r in self.template(low_stock='true')[1:]], ['PAN-1', 'POT-1'])
+        res = self.admin_client.get('/api/purchases/template_count/', {'supplier': self.supplier.id})
+        self.assertEqual(res.data, {'count': 1})
+
+    def test_several_suppliers_and_categories_can_be_chosen(self):
+        from apps.categories.models import Category
+        other = Supplier.objects.create(vendor=self.shop, name='Mohamed')
+        self.cup.supplier = other
+        self.cup.save()
+        pans = Category.objects.create(vendor=self.shop, name='Pans')
+        self.pan.category = pans
+        self.pan.save()
+
+        def skus(**params):
+            return [r[0] for r in self.template(**params)[1:]]
+        self.assertEqual(skus(supplier=f'{self.supplier.id},{other.id}'), ['2001234567890', 'PAN-1'])
+        self.assertEqual(skus(supplier='none'), ['POT-1'])  # products with no supplier yet
+        self.assertEqual(skus(supplier=f'{self.supplier.id},none'), ['PAN-1', 'POT-1'])
+        self.assertEqual(skus(category=f'{self.cups.id},{pans.id}'), ['2001234567890', 'PAN-1'])
+        self.assertEqual(skus(category='none'), ['POT-1'])
+        # Suppliers and categories narrow together
+        self.assertEqual(skus(supplier=f'{self.supplier.id},{other.id}', category=str(pans.id)), ['PAN-1'])
+
+    def test_template_leaves_out_archived_and_other_shops_products(self):
+        self.pot.is_active = False
+        self.pot.save()
+        Product.objects.create(vendor=self.other_shop, name='Theirs', sku='X-1', price=1, cost_price=1)
+        self.assertEqual([r[0] for r in self.template()[1:]], ['2001234567890', 'PAN-1'])
+
+    def test_filled_template_gives_lines_and_skips_empty_rows(self):
+        res = self.upload([
+            ['2001234567890', 'Cream cup', 'Cups', 'pcs', 20, 27],
+            ['PAN-1', 'Pan', '', 'pcs', 12, None],   # no cost: the current cost price
+            ['POT-1', 'Pot', '', 'pcs', None, 120],  # didn't come
+        ])
+        self.assertEqual(res.status_code, 200, res.content)
+        lines = {l['product']['id']: l for l in res.data['lines']}
+        self.assertEqual((lines[self.cup.id]['quantity'], Decimal(lines[self.cup.id]['unit_cost'])), (20, Decimal('27')))
+        self.assertEqual((lines[self.pan.id]['quantity'], Decimal(lines[self.pan.id]['unit_cost'])), (12, Decimal('60')))
+        self.assertNotIn(self.pot.id, lines)
+        self.assertEqual(res.data['skipped'], 1)
+        self.assertEqual(res.data['problems'], [])
+        self.assertEqual(Purchase.objects.count(), 0)  # nothing saved
+
+    def test_sku_typed_as_a_number_by_excel_still_matches(self):
+        res = self.upload([[2001234567890, 'Cream cup', '', '', 3, 25]])
+        self.assertEqual(res.data['lines'][0]['product']['id'], self.cup.id)
+
+    def test_rows_without_sku_match_by_name_only_when_unique(self):
+        Product.objects.create(vendor=self.shop, name='Pot', sku='POT-2', price=1, cost_price=1)
+        res = self.upload([
+            ['', 'cream  CUP', '', '', 2, 25],
+            ['', 'Pot', '', '', 4, 100],
+            ['', 'Kettle', '', '', 1, 10],
+        ])
+        self.assertEqual([l['product']['id'] for l in res.data['lines']], [self.cup.id])
+        pot, kettle = res.data['problems']
+        self.assertEqual(sorted(c['sku'] for c in pot['candidates']), ['POT-1', 'POT-2'])
+        self.assertEqual((pot['quantity'], Decimal(pot['unit_cost'])), (4, Decimal('100')))
+        self.assertEqual((kettle['label'], kettle['candidates']), ('Kettle', []))
+
+    def test_bad_rows_are_reported(self):
+        res = self.upload([
+            ['NOPE', '', '', '', 2, 10],
+            ['PAN-1', '', '', '', 2.5, 10],
+            ['POT-1', '', '', '', 2, 'abc'],
+        ])
+        self.assertEqual(res.data['lines'], [])
+        self.assertEqual([p['row'] for p in res.data['problems']], [2, 3, 4])
+        self.assertIn('NOPE', res.data['problems'][0]['error'])
+
+    def test_same_product_twice_becomes_one_line(self):
+        res = self.upload([['PAN-1', '', '', '', 2, 50], ['PAN-1', '', '', '', 3, 55]])
+        self.assertEqual(len(res.data['lines']), 1)
+        self.assertEqual((res.data['lines'][0]['quantity'], Decimal(res.data['lines'][0]['unit_cost'])), (5, Decimal('55')))
+
+    def test_archived_and_other_shops_products_are_not_matched(self):
+        self.pot.is_active = False
+        self.pot.save()
+        Product.objects.create(vendor=self.other_shop, name='Theirs', sku='X-1', price=1, cost_price=1)
+        res = self.upload([['POT-1', '', '', '', 1, 1], ['X-1', '', '', '', 1, 1]])
+        self.assertEqual(res.data['lines'], [])
+        self.assertIn('archived', res.data['problems'][0]['error'])
+        self.assertIn('X-1', res.data['problems'][1]['error'])
+
+    def test_a_file_with_no_quantities_or_no_header_is_refused(self):
+        self.assertEqual(self.upload([['PAN-1', 'Pan', '', '', None, 60]]).status_code, 400)
+        self.assertEqual(self.upload([['x', 'y']], header=('Foo', 'Bar')).status_code, 400)
+
+    def test_sellers_cannot_use_it(self):
+        c = self.client_for(self.seller)
+        self.assertEqual(c.get('/api/purchases/import_template/').status_code, 403)
+        self.assertEqual(c.post('/api/purchases/import_preview/', {}, format='multipart').status_code, 403)

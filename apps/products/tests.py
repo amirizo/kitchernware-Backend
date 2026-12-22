@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, TransactionTestCase
 from rest_framework.test import APIClient
 
 from apps.users.models import User
@@ -47,7 +47,7 @@ class AutomaticSkuTests(TestCase):
     def test_extra_details_are_saved_and_listed_for_editing(self):
         pid = self.create().data['id']
         details = {'length': '30', 'width': '20', 'height': '5', 'weight': '1.5',
-                   'brand': 'Tefal', 'material': 'Steel', 'supplier': 'Kariakoo'}
+                   'brand': 'Tefal', 'material': 'Steel'}
         res = self.client.put(f'/api/products/{pid}/', {
             'name': 'Frying pan', 'sku': 'PAN-01', 'price': '25000', 'cost_price': '15000', **details,
         }, format='multipart')
@@ -57,8 +57,42 @@ class AutomaticSkuTests(TestCase):
         row = next(r for r in listed['results'] if r['id'] == pid)
         for field in ('length', 'width', 'height', 'weight'):
             self.assertEqual(Decimal(row[field]), Decimal(details[field]))
-        for field in ('brand', 'material', 'supplier'):
+        for field in ('brand', 'material'):
             self.assertEqual(row[field], details[field])
+
+    def test_usual_supplier_is_linked_listed_and_cleared(self):
+        from apps.purchases.models import Supplier
+        kariakoo = Supplier.objects.create(vendor=self.shop, name='Kariakoo')
+        res = self.create(supplier=kariakoo.id)
+        self.assertEqual(res.status_code, 201, res.content)
+        pid = res.data['id']
+        self.assertEqual(Product.objects.get(pk=pid).supplier, kariakoo)
+        row = next(r for r in self.client.get('/api/products/').data['results'] if r['id'] == pid)
+        self.assertEqual((row['supplier'], row['supplier_name']), (kariakoo.id, 'Kariakoo'))
+        self.assertEqual(self.client.get(f'/api/products/{pid}/').data['supplier_name'], 'Kariakoo')
+        # The form sends "" for "no supplier"
+        res = self.client.patch(f'/api/products/{pid}/', {'supplier': ''}, format='multipart')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertIsNone(Product.objects.get(pk=pid).supplier)
+
+    def test_supplier_is_optional(self):
+        res = self.create()
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertIsNone(res.data['supplier'])
+
+    def test_another_shops_supplier_is_refused(self):
+        from apps.purchases.models import Supplier
+        theirs = Supplier.objects.create(vendor=Vendor.objects.create(name='Shop B'), name='Theirs')
+        res = self.create(supplier=theirs.id)
+        self.assertEqual(res.status_code, 400)
+        self.assertIn('supplier', res.data['error']['field_errors'])
+
+    def test_deleting_a_supplier_keeps_its_products(self):
+        from apps.purchases.models import Supplier
+        kariakoo = Supplier.objects.create(vendor=self.shop, name='Kariakoo')
+        pid = self.create(supplier=kariakoo.id).data['id']
+        kariakoo.delete()
+        self.assertIsNone(Product.objects.get(pk=pid).supplier)
 
     def test_delete(self):
         pid = self.create().data['id']
@@ -212,6 +246,51 @@ class ImportCategoryTests(TestCase):
         self.assertEqual(len({p.barcode for p in greens}), 3)
         self.assertEqual(greens[0].category, self.bowls)  # untouched
 
+    def test_supplier_column_links_existing_and_creates_missing_ones_once(self):
+        import io
+        from openpyxl import Workbook
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from apps.purchases.models import Supplier
+        mohamed = Supplier.objects.create(vendor=self.shop, name='Mohamed Traders', is_active=False)
+        Supplier.objects.create(vendor=self.other_shop, name='Kariakoo Wholesale')
+
+        def sheet():
+            wb = Workbook()
+            ws = wb.active
+            ws.append(['Date', 'Supplier', 'Product description', 'Units', 'Cost Price', 'Quantity', 'Sales Price'])
+            ws.append(['08.12.2026', 'kariakoo  wholesale', 'Cream cup', 'Pcs', 2500, 26, 5000])
+            ws.append(['08.12.2026', 'KARIAKOO WHOLESALE', 'Ice cream cup', 'Pcs', 2500, 4, 5000])
+            ws.append(['08.12.2026', 'mohamed traders', 'White bowl', 'Pcs', 6000, 7, 12000])
+            ws.append(['08.12.2026', None, 'Green tray', 'Pcs', 3000, 12, 5000])
+            buf = io.BytesIO()
+            wb.save(buf)
+            return SimpleUploadedFile('upload.xlsx', buf.getvalue())
+
+        preview = self.client.post('/api/products/import_preview/', {'file': sheet()}, format='multipart')
+        self.assertEqual(preview.status_code, 200, preview.content)
+        self.assertEqual(preview.data['summary']['new_suppliers'], ['kariakoo wholesale'])
+        by_name = {r['name']: r for r in preview.data['rows']}
+        self.assertTrue(by_name['Cream cup']['supplier_is_new'])
+        self.assertFalse(by_name['White bowl']['supplier_is_new'])
+        self.assertEqual(Supplier.objects.filter(vendor=self.shop).count(), 1)
+
+        res = self.client.post('/api/products/import_commit/', {'file': sheet()}, format='multipart')
+        self.assertEqual(res.status_code, 201, res.content)
+        self.assertEqual(res.data['suppliers_created'], ['kariakoo wholesale'])
+        new = Supplier.objects.get(vendor=self.shop, name='kariakoo wholesale')
+        products = {p.name: p for p in Product.objects.filter(vendor=self.shop)}
+        self.assertEqual(products['Cream cup'].supplier, new)
+        self.assertEqual(products['Ice cream cup'].supplier, new)
+        self.assertEqual(products['White bowl'].supplier, mohamed)
+        self.assertIsNone(products['Green tray'].supplier)
+
+    def test_template_has_a_supplier_column(self):
+        import io
+        from openpyxl import load_workbook
+        res = self.client.get('/api/products/import_template/')
+        header = [c.value for c in load_workbook(io.BytesIO(res.content)).active[1]]
+        self.assertIn('Supplier', header)
+
     def test_full_text_is_the_name(self):
         rows = [['08.12.2026', 'CUP', 'Cups - Cream', 'Pcs', 2500, 26, 5000]]
         self.client.post('/api/products/import_commit/', {'file': self.sheet(rows)}, format='multipart')
@@ -297,6 +376,20 @@ class ProductListCacheTests(TestCase):
             Offer.objects.create(vendor=self.shop, product=self.pan, kind='percent', value=Decimal('10'))
         self.assertIsNotNone(self.pan_row(self.get(self.seller))['offer'])
 
+    def test_renaming_or_deleting_a_supplier_shows_straight_away(self):
+        from apps.purchases.models import Supplier
+        with self.captureOnCommitCallbacks(execute=True):
+            supplier = Supplier.objects.create(vendor=self.shop, name='Kariakoo')
+            Product.objects.filter(pk=self.pan.pk).update(supplier=supplier)
+        self.assertEqual(self.pan_row(self.get(self.seller))['supplier_name'], 'Kariakoo')
+        with self.captureOnCommitCallbacks(execute=True):
+            supplier.name = 'Kariakoo Wholesale'
+            supplier.save()
+        self.assertEqual(self.pan_row(self.get(self.seller))['supplier_name'], 'Kariakoo Wholesale')
+        with self.captureOnCommitCallbacks(execute=True):
+            supplier.delete()
+        self.assertIsNone(self.pan_row(self.get(self.seller))['supplier_name'])
+
     def test_one_query_for_all_the_photos(self):
         for i in range(5):
             Product.objects.create(vendor=self.shop, name=f'Cup {i}', sku=f'CUP{i}', price=Decimal('10'), cost_price=Decimal('5'), stock=1)
@@ -329,3 +422,48 @@ class StablePagesTests(TestCase):
             ids += [p['id'] for p in client.get(f'/api/products/?page_size=100&in_stock=true&page={page}').data['results']]
         self.assertEqual(len(ids), 250)
         self.assertEqual(len(set(ids)), 250)
+
+
+class SupplierLinkMigrationTests(TransactionTestCase):
+    """0007 turns the old free-text supplier into a link, keeping what was typed."""
+
+    before = [('products', '0006_require_vendor'), ('purchases', '0002_supplier_optional')]
+    after = [('products', '0007_product_supplier_link')]
+
+    def test_text_is_matched_by_name_or_becomes_a_new_supplier(self):
+        from django.db import connection
+        from django.db.migrations.executor import MigrationExecutor
+        executor = MigrationExecutor(connection)
+        executor.migrate(self.before)
+        old = executor.loader.project_state(self.before).apps
+        Supplier_, Product_ = old.get_model('purchases', 'Supplier'), old.get_model('products', 'Product')
+        # Shops come from the current model: vendors' own later migrations stay applied
+        shop, other = Vendor.objects.create(name='A'), Vendor.objects.create(name='B')
+        existing = Supplier_.objects.create(vendor_id=shop.pk, name='Kariakoo Wholesale')
+        Supplier_.objects.create(vendor_id=other.pk, name='Mohamed')
+
+        def product(vendor, sku, text):
+            return Product_.objects.create(vendor_id=vendor.pk, name=sku, sku=sku, barcode=sku, price=1, cost_price=1,
+                                           supplier=text).pk
+        typed_existing = product(shop, 'P1', ' kariakoo   WHOLESALE ')
+        typed_new_1 = product(shop, 'P2', 'Mohamed')
+        typed_new_2 = product(shop, 'P3', 'mohamed')
+        blank = product(shop, 'P4', '')
+
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(self.after)
+        new = executor.loader.project_state(self.after).apps
+        Product2, Supplier2 = new.get_model('products', 'Product'), new.get_model('purchases', 'Supplier')
+
+        self.assertEqual(Product2.objects.get(pk=typed_existing).supplier_id, existing.pk)
+        created = Supplier2.objects.get(vendor_id=shop.pk, name='Mohamed')  # not shop B's Mohamed
+        self.assertEqual(Product2.objects.get(pk=typed_new_1).supplier_id, created.pk)
+        self.assertEqual(Product2.objects.get(pk=typed_new_2).supplier_id, created.pk)
+        self.assertIsNone(Product2.objects.get(pk=blank).supplier_id)
+        self.assertEqual(Supplier2.objects.filter(vendor_id=shop.pk).count(), 2)
+
+        # Back to the latest schema for the tests that follow
+        executor = MigrationExecutor(connection)
+        executor.loader.build_graph()
+        executor.migrate(executor.loader.graph.leaf_nodes())

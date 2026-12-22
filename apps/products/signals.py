@@ -5,6 +5,7 @@ from django.dispatch import receiver
 
 from apps.categories.models import Category
 from apps.offers.models import Offer
+from apps.purchases.models import Supplier
 
 from .cache import invalidate
 from .models import Product, ProductImage
@@ -36,4 +37,10 @@ def offer_changed(sender, instance, **kwargs):
 
 @receiver([post_save, post_delete], sender=Category)
 def category_changed(sender, instance, **kwargs):
+    _later(instance.vendor_id)
+
+
+@receiver([post_save, post_delete], sender=Supplier)
+def supplier_changed(sender, instance, **kwargs):
+    # Lists show the product's supplier by name; deleting one also unlinks its products
     _later(instance.vendor_id)

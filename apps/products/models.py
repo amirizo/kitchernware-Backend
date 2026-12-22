@@ -49,7 +49,11 @@ class Product(models.Model):
     height = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     material = models.CharField(max_length=100, blank=True)
     brand = models.CharField(max_length=100, blank=True)
-    supplier = models.CharField(max_length=255, blank=True)
+    # The supplier the shop usually buys this product from. Optional, and only a default: each
+    # purchase records who actually delivered it (see purchases.Purchase).
+    supplier = models.ForeignKey(
+        'purchases.Supplier', on_delete=models.SET_NULL, null=True, blank=True, related_name='products'
+    )
 
     created_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)

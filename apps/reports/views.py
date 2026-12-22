@@ -431,7 +431,7 @@ def _export_sales_csv(sales):
 def export_products_report(request):
     """Export products/inventory report as CSV"""
     vendor = current_vendor(request)
-    products = Product.objects.filter(vendor=vendor, is_active=True).select_related('category')
+    products = Product.objects.filter(vendor=vendor, is_active=True).select_related('category', 'supplier')
     return _export_products_csv(products)
 
 
@@ -464,7 +464,7 @@ def _export_products_csv(products):
             product.min_stock,
             product.unit,
             product.brand or 'N/A',
-            product.supplier or 'N/A',
+            product.supplier.name if product.supplier else 'N/A',
             product.material or 'N/A',
             str(product.weight) if product.weight else 'N/A',
             f"{product.profit_margin:.2f}%" if hasattr(product, 'profit_margin') else 'N/A',

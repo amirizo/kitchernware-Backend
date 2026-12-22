@@ -19,6 +19,7 @@ def receive(*, vendor, user, purchase_date, items, supplier=None, invoice_number
     items: [{'product': Product, 'quantity': int, 'unit_cost': Decimal}, ...]
     Each product's stock goes up, its cost price becomes the cost paid this time (the same rule
     the spreadsheet import uses), and the movement shows in its stock history as PUR-xxxxx.
+    Products with no usual supplier yet get this purchase's supplier.
     """
     # Lock the shop row so two purchases saved at once cannot get the same number
     Vendor.objects.select_for_update().filter(pk=vendor.pk).first()
@@ -43,8 +44,10 @@ def receive(*, vendor, user, purchase_date, items, supplier=None, invoice_number
         product.cost_price = unit_cost
         product.received_date = purchase_date
         fields = ['stock', 'cost_price', 'received_date', 'updated_at']
-        if supplier:
-            product.supplier = supplier.name[:255]
+        # A product with no usual supplier yet takes this one; a supplier chosen on the product
+        # is kept, so a one-off delivery from someone else doesn't replace it
+        if supplier and not product.supplier_id:
+            product.supplier = supplier
             fields.append('supplier')
         product.save(update_fields=fields)
         record_movement(
