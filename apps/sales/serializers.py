@@ -10,6 +10,7 @@ from apps.notifications.models import Notification
 from apps.users.models import User
 from apps.core.tenancy import same_vendor
 from apps.offers.models import running_offer
+from apps.vendors.exchange import saved_rate
 
 
 def create_low_stock_notification(product):
@@ -141,7 +142,8 @@ class SaleDetailSerializer(serializers.ModelSerializer):
         # Status changes go through the complete / cancel actions, which also move the stock.
         read_only_fields = [
             'vendor', 'seller', 'subtotal', 'tax', 'discount', 'total', 'payment_method',
-            'cash_received', 'change_amount', 'status', 'receipt_number',
+            'cash_received', 'change_amount', 'cash_currency', 'cash_tendered', 'exchange_rate',
+            'status', 'receipt_number',
         ]
 
 
@@ -152,7 +154,8 @@ class SaleCreateSerializer(serializers.ModelSerializer):
         model = Sale
         fields = [
             'id', 'receipt_number', 'status', 'created_at', 'change_amount',
-            'customer_name', 'customer_phone', 'subtotal', 'tax', 'discount', 'total', 'cash_received', 'notes', 'items',
+            'customer_name', 'customer_phone', 'subtotal', 'tax', 'discount', 'total', 'cash_received',
+            'cash_currency', 'cash_tendered', 'exchange_rate', 'notes', 'items',
         ]
         # Returned after the sale is rung up, so the till can show and print the receipt
         read_only_fields = ['id', 'receipt_number', 'status', 'created_at', 'change_amount']
@@ -249,6 +252,26 @@ class SaleCreateSerializer(serializers.ModelSerializer):
             ]})
         # Saved as one figure: offers plus every hand discount
         data.update(subtotal=subtotal, discount=offers + by_item + discount, total=total)
+
+        # The till sends the rate it showed the customer; the saved rate is what counts.
+        # saved_rate() never waits for the internet, so neither does the till
+        sent_rate = data.pop('exchange_rate', None)
+        saved = saved_rate()
+        rate = saved.buying if saved else None
+        if data.get('cash_currency') == 'USD':
+            if not rate:
+                raise serializers.ValidationError({'cash_currency': ['There is no dollar rate yet. Take shillings instead.']})
+            if sent_rate != rate:
+                raise serializers.ValidationError({'exchange_rate': [
+                    f'The dollar rate is now TSh {rate:,.2f}. Check the new amount and try again.'
+                ]})
+            tendered = data.get('cash_tendered')
+            if tendered is None or tendered <= 0:
+                raise serializers.ValidationError({'cash_tendered': ['Enter the dollars received.']})
+            data['cash_received'] = (tendered * rate).quantize(Decimal('0.01'))
+        else:
+            data['cash_tendered'] = data.get('cash_received')
+        data['exchange_rate'] = rate
 
         cash_received = data.get('cash_received')
         

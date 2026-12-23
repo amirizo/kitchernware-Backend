@@ -8,6 +8,11 @@ class VendorField(serializers.Serializer):
     slug = serializers.CharField()
     # The shop's logo for the sidebar, or null
     logo = serializers.ImageField(read_only=True)
+    # What the shop's screens show amounts in, and today's TZS for one US dollar (null if unknown)
+    currency = serializers.CharField()
+    usd_rate = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    # The lower rate the till counts dollar cash at
+    usd_cash_rate = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
 
 
 class UserSerializer(serializers.ModelSerializer):

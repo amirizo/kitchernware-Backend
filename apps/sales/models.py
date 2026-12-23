@@ -19,6 +19,11 @@ class Sale(models.Model):
         ('cash', 'Cash'),
     )
 
+    CURRENCIES = (
+        ('TZS', 'Tanzanian shilling'),
+        ('USD', 'US dollar'),
+    )
+
     vendor = models.ForeignKey('vendors.Vendor', on_delete=models.PROTECT, related_name='sales')
     seller = models.ForeignKey(User, on_delete=models.CASCADE, related_name='sales')
     customer_name = models.CharField(max_length=255, blank=True)
@@ -32,6 +37,12 @@ class Sale(models.Model):
     payment_method = models.CharField(max_length=10, choices=PAYMENT_METHODS, default='cash')
     cash_received = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
     change_amount = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # Every amount above is in TZS, whatever the customer paid with. These say what was handed over:
+    # cash_tendered is in cash_currency, and cash_received is its value in TZS.
+    cash_currency = models.CharField(max_length=3, choices=CURRENCIES, default='TZS')
+    cash_tendered = models.DecimalField(max_digits=12, decimal_places=2, null=True, blank=True)
+    # What the till counted a dollar as when the sale was made, so a later rate doesn't change old sales
+    exchange_rate = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
 
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default='pending')
     # Unique within a shop (see Meta.constraints), not across the platform

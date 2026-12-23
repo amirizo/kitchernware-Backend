@@ -3,6 +3,7 @@ from django.contrib.auth.password_validation import validate_password
 from django.db import transaction
 from rest_framework import serializers
 
+from .exchange import saved_rate
 from .models import Vendor
 
 User = get_user_model()
@@ -106,11 +107,24 @@ class ShopProfileSerializer(serializers.ModelSerializer):
     """The signed-in user's own shop. Only its administrators may change it."""
     # Send a file to set it, or null to remove it
     logo = serializers.ImageField(required=False, allow_null=True)
+    # When the dollar rate was published, and by whom
+    usd_rate_at = serializers.SerializerMethodField()
+    usd_rate_source = serializers.SerializerMethodField()
 
     class Meta:
         model = Vendor
-        fields = ['id', 'name', 'slug', 'email', 'phone', 'address', 'logo', 'max_seller_discount', 'is_active', 'created_at']
+        fields = ['id', 'name', 'slug', 'email', 'phone', 'address', 'logo', 'max_seller_discount',
+                  'currency', 'usd_rate', 'usd_cash_rate', 'usd_rate_at',
+                  'usd_rate_source', 'is_active', 'created_at']
         read_only_fields = ['id', 'slug', 'is_active', 'created_at']
+
+    def get_usd_rate_at(self, vendor):
+        found = saved_rate()
+        return found.published_at if found else None
+
+    def get_usd_rate_source(self, vendor):
+        found = saved_rate()
+        return found.source if found else None
 
     def validate_logo(self, value):
         if value and value.size > LOGO_MAX_BYTES:
@@ -134,4 +148,4 @@ class VendorSummarySerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Vendor
-        fields = ['id', 'name', 'slug', 'logo']
+        fields = ['id', 'name', 'slug', 'logo', 'currency', 'usd_rate', 'usd_cash_rate']

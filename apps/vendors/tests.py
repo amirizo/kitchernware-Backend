@@ -1,6 +1,10 @@
+import logging
+from datetime import datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal
+from unittest import mock
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from apps.categories.models import Category
@@ -9,7 +13,8 @@ from apps.products.models import Product
 from apps.sales.models import Sale
 from apps.users.models import User
 
-from .models import Vendor
+from . import exchange
+from .models import ExchangeRate, Vendor
 
 PASSWORD = 'S3cure-pass-123'
 
@@ -207,6 +212,90 @@ class PlatformTests(ShopFixture):
         seller = self.client_for(self.shops['a']['seller'])
         self.assertEqual(seller.get('/api/vendors/current/').data['name'], 'Shop A Ltd')
         self.assertEqual(seller.patch('/api/vendors/current/', {'name': 'x'}, format='json').status_code, 403)
+
+
+class ShopCurrencyTests(ShopFixture):
+    def test_admin_picks_the_currency_for_the_whole_shop(self):
+        ExchangeRate.objects.create(currency='USD', rate=Decimal('2777.83'), buying=Decimal('2764.01'), source='exchangerate-api')
+        admin = self.client_for(self.shops['a']['admin'])
+        # The rate can't be set by hand
+        res = admin.put('/api/vendors/current/', {'currency': 'USD', 'usd_rate': '1'}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual((res.data['currency'], res.data['usd_rate'], res.data['usd_cash_rate'], res.data['usd_rate_source']),
+                         ('USD', Decimal('2777.83'), Decimal('2764.01'), 'exchangerate-api'))
+        login = APIClient().post(
+            '/api/auth/login/', {'email': self.shops['a']['seller'].email, 'password': PASSWORD}, format='json')
+        shop = login.data['user']['vendor']
+        self.assertEqual((shop['currency'], shop['usd_rate'], shop['usd_cash_rate']), ('USD', '2777.83', '2764.01'))
+        seller = self.client_for(self.shops['a']['seller'])
+        self.assertEqual(seller.get('/api/users/me/').data['vendor']['currency'], 'USD')
+        self.assertEqual(seller.put('/api/vendors/current/', {'currency': 'TZS'}, format='json').status_code, 403)
+        self.shops['b']['vendor'].refresh_from_db()
+        self.assertEqual(self.shops['b']['vendor'].currency, 'TZS')
+        self.assertEqual(admin.put('/api/vendors/current/', {'currency': 'EUR'}, format='json').status_code, 400)
+
+
+class ExchangeRateTests(TestCase):
+    """The rate looks after itself, whatever the sources do."""
+    MAIN, BACKUP = 'exchangerate-api', 'currency-api'
+
+    def refresh(self, main=None, backup=None, force=True):
+        """refresh() with sources that quote these middle rates; None can't be reached."""
+        def source(middle):
+            if middle is None:
+                return mock.Mock(side_effect=OSError('no internet'))
+            return mock.Mock(return_value=exchange.Quote(Decimal(middle), Decimal(middle) - 10, timezone.now()))
+        self.sources = {self.MAIN: source(main), self.BACKUP: source(backup)}
+        logging.disable(logging.WARNING)
+        self.addCleanup(logging.disable, logging.NOTSET)
+        with mock.patch.dict(exchange.SOURCES, self.sources):
+            exchange.refresh(force=force)
+        found = exchange.saved_rate()
+        return (found.rate, found.source) if found else None
+
+    def test_reads_both_apis(self):
+        answers = {
+            exchange._exchangerate_api: '{"time_last_update_unix": 1797984151, "rates": {"TZS": 2773.963819}}',
+            exchange._currency_api: '{"date": "2026-12-23", "usd": {"tzs": 2773.963819}}',
+        }
+        for read, answer in answers.items():
+            with mock.patch.object(exchange, '_get', return_value=answer):
+                quote = read()
+            self.assertEqual(quote.middle, Decimal('2773.963819'))
+            self.assertEqual(quote.buying.quantize(Decimal('0.01')), Decimal('2760.09'))
+            self.assertEqual(quote.published.date().isoformat(), '2026-12-23')
+
+    def test_main_source_first_and_not_looked_up_again_until_due(self):
+        self.assertEqual(self.refresh(main='2773.96', backup='2700'), (Decimal('2773.96'), self.MAIN))
+        self.sources[self.BACKUP].assert_not_called()
+        self.assertEqual(self.refresh(main='2800', force=False), (Decimal('2773.96'), self.MAIN))
+        self.sources[self.MAIN].assert_not_called()
+        ExchangeRate.objects.update(next_check=timezone.now())
+        self.assertEqual(self.refresh(main='2800', force=False), (Decimal('2800'), self.MAIN))
+
+    def test_backup_steps_in(self):
+        self.assertEqual(self.refresh(backup='2773.79'), (Decimal('2773.79'), self.BACKUP))
+
+    def test_keeps_the_last_rate_when_nothing_answers(self):
+        self.assertIsNone(self.refresh())
+        self.refresh(main='2773.96')
+        self.assertEqual(self.refresh(), (Decimal('2773.96'), self.MAIN))
+
+    def test_nonsense_is_ignored(self):
+        self.refresh(main='2773.96')
+        self.assertEqual(self.refresh(main='27.7'), (Decimal('2773.96'), self.MAIN))
+
+    @override_settings(EXCHANGE_RATE_LOOKUP=True)
+    def test_pages_never_wait_for_a_lookup(self):
+        with mock.patch.object(exchange, '_refresh_in_background') as background:
+            self.assertIsNone(exchange.current_rate())
+            self.assertEqual(background.call_count, 1)
+            self.refresh(main='2773.96')
+            self.assertEqual(exchange.current_rate().rate, Decimal('2773.96'))
+            self.assertEqual(background.call_count, 1)
+            ExchangeRate.objects.update(next_check=timezone.now())
+            exchange.current_rate()
+            self.assertEqual(background.call_count, 2)
 
 
 class ShopLogoTests(ShopFixture):

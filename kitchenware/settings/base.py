@@ -1,4 +1,5 @@
 import os
+import sys
 from pathlib import Path
 from datetime import timedelta
 from decouple import config
@@ -228,6 +229,9 @@ if REDIS_CACHE_URL:
     }
 else:
     CACHES = {'default': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'kitchenware'}}
+
+# Look up today's US dollar rate online (apps/vendors/exchange.py). Off in tests: no network there
+EXCHANGE_RATE_LOOKUP = 'test' not in sys.argv
 
 # Celery Configuration
 CELERY_BROKER_URL = config('REDIS_URL', default='redis://localhost:6379/0')

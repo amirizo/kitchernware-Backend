@@ -371,6 +371,8 @@ class SaleViewSet(VendorScopedMixin, viewsets.ModelViewSet):
 
         # Update sale with payment details
         sale.cash_received = cash_received
+        sale.cash_currency = 'TZS'
+        sale.cash_tendered = cash_received
         sale.change_amount = cash_received - sale.total
         sale.status = 'completed'
         sale.save()

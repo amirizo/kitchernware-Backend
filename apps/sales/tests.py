@@ -5,7 +5,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 
 from apps.users.models import User
-from apps.vendors.models import Vendor
+from apps.vendors.models import ExchangeRate, Vendor
 
 from .models import Sale
 
@@ -404,3 +404,60 @@ class SalesSummaryTests(TestCase):
         summary = self.client.get('/api/sales/').data['summary']
         self.assertEqual(summary['sales'], 27)
         self.assertIsNone(summary['change'])
+
+
+class DollarPaymentTests(TestCase):
+    """Dollar cash at the till: the books stay in TZS and the sale keeps its own rate."""
+
+    def setUp(self):
+        from rest_framework.test import APIClient
+        from apps.categories.models import Category
+        from apps.products.models import Product
+
+        self.shop = Vendor.objects.create(name='Shop A')
+        # The till goes by the buying rate, not the middle one
+        ExchangeRate.objects.create(currency='USD', rate=Decimal('2613'), buying=Decimal('2600'))
+        seller = User.objects.create_user(
+            username='sel', email='sel@example.com', password='x', vendor=self.shop, role='seller')
+        category = Category.objects.create(vendor=self.shop, name='Pans')
+        self.product = Product.objects.create(
+            vendor=self.shop, name='Pan', sku='P1', category=category,
+            price=Decimal('45000'), cost_price=Decimal('30000'), stock=10)
+        self.client = APIClient()
+        self.client.force_authenticate(seller)
+
+    def sell(self, **extra):
+        return self.client.post('/api/sales/', {
+            'customer_name': 'Walk-in', 'subtotal': '45000', 'total': '45000', **extra,
+            'items': [{'product': self.product.id, 'quantity': 1, 'unit_price': '45000'}],
+        }, format='json')
+
+    def test_dollars_are_recorded_at_the_saved_rate(self):
+        # A cash_received sent along with dollars is not trusted
+        res = self.sell(cash_currency='USD', cash_tendered='20', exchange_rate='2600', cash_received='999999')
+        self.assertEqual(res.status_code, 201, res.content)
+        sale = Sale.objects.get()
+        self.assertEqual((sale.cash_currency, sale.cash_tendered, sale.exchange_rate), ('USD', 20, 2600))
+        self.assertEqual((sale.total, sale.cash_received, sale.change_amount), (45000, 52000, 7000))
+        self.assertEqual(sale.status, 'completed')
+
+    def test_a_later_rate_leaves_the_sale_alone(self):
+        self.sell(cash_currency='USD', cash_tendered='20', exchange_rate='2600')
+        ExchangeRate.objects.update(buying=Decimal('3000'))
+        sale = Sale.objects.get()
+        self.assertEqual((sale.exchange_rate, sale.cash_received), (2600, 52000))
+
+    def test_refused_when_short_outdated_or_not_accepted(self):
+        self.assertEqual(self.sell(cash_currency='USD', cash_tendered='17.30', exchange_rate='2600').status_code, 400)
+        self.assertEqual(self.sell(cash_currency='USD', cash_tendered='20', exchange_rate='2500').status_code, 400)
+        self.assertEqual(self.sell(cash_currency='USD', exchange_rate='2600').status_code, 400)
+        ExchangeRate.objects.update(rate=None, buying=None)
+        self.assertEqual(self.sell(cash_currency='USD', cash_tendered='20', exchange_rate='2600').status_code, 400)
+        self.assertEqual(Sale.objects.count(), 0)
+
+    def test_shilling_sales_still_work_and_note_the_rate(self):
+        res = self.sell(cash_received='50000')
+        self.assertEqual(res.status_code, 201, res.content)
+        sale = Sale.objects.get()
+        self.assertEqual((sale.cash_currency, sale.cash_tendered, sale.change_amount), ('TZS', 50000, 5000))
+        self.assertEqual(sale.exchange_rate, 2600)

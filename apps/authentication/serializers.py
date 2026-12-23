@@ -8,7 +8,16 @@ User = get_user_model()
 
 def vendor_summary(user):
     v = user.vendor
-    return {'id': v.id, 'name': v.name, 'slug': v.slug, 'logo': v.logo.url if v.logo else None} if v else None
+    if not v:
+        return None
+    rate, cash_rate = v.usd_rate, v.usd_cash_rate
+    return {
+        'id': v.id, 'name': v.name, 'slug': v.slug,
+        'logo': v.logo.url if v.logo else None,
+        'currency': v.currency,
+        'usd_rate': str(rate) if rate else None,
+        'usd_cash_rate': str(cash_rate) if cash_rate else None,
+    }
 
 
 def user_payload(user):
