@@ -12,6 +12,8 @@ class OfferSerializer(serializers.ModelSerializer):
     """Create takes `products` (one or many) and makes one offer for each; editing keeps the product."""
     products = serializers.PrimaryKeyRelatedField(
         many=True, write_only=True, required=False, allow_empty=False, queryset=Product.objects.all())
+    name = serializers.CharField(max_length=60, error_messages={
+        'required': 'Give the offer a name.', 'blank': 'Give the offer a name.'})
     product_name = serializers.CharField(source='product.name', read_only=True)
     product_price = serializers.DecimalField(source='product.price', max_digits=10, decimal_places=2, read_only=True)
     product_cost = serializers.DecimalField(source='product.cost_price', max_digits=10, decimal_places=2, read_only=True)
@@ -22,7 +24,7 @@ class OfferSerializer(serializers.ModelSerializer):
     class Meta:
         model = Offer
         fields = [
-            'id', 'product', 'products', 'product_name', 'product_price', 'product_cost', 'product_image',
+            'id', 'name', 'product', 'products', 'product_name', 'product_price', 'product_cost', 'product_image',
             'kind', 'buy', 'get', 'value', 'starts_on', 'ends_on', 'label', 'status', 'created_at',
         ]
         read_only_fields = ['product', 'created_at']
@@ -48,8 +50,11 @@ class OfferSerializer(serializers.ModelSerializer):
             data['value'] = None
         else:
             data['buy'] = data['get'] = None
-            if not value or value <= 0 or value != value.to_integral_value():
-                raise serializers.ValidationError({'value': ['Enter a whole number above 0.']})
+            if not value or value <= 0:
+                raise serializers.ValidationError({'value': ['Enter a number above 0.']})
+            # An amount typed in dollars is rarely a whole number of shillings
+            if kind == 'percent' and value != value.to_integral_value():
+                raise serializers.ValidationError({'value': ['Enter a whole percentage.']})
             if kind == 'percent' and value > 99:
                 raise serializers.ValidationError({'value': ['Enter a percentage from 1 to 99.']})
             if kind == 'amount':

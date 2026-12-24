@@ -18,6 +18,8 @@ class Offer(models.Model):
 
     vendor = models.ForeignKey('vendors.Vendor', on_delete=models.CASCADE, related_name='offers')
     product = models.OneToOneField('products.Product', on_delete=models.CASCADE, related_name='offer')
+    # For the shop's own use, to tell offers apart. Empty only on offers from before names
+    name = models.CharField(max_length=60, blank=True, default='')
     kind = models.CharField(max_length=10, choices=KINDS)
     # bxgy: "buy 2 get 1 free" is buy=2, get=1
     buy = models.PositiveSmallIntegerField(null=True, blank=True)

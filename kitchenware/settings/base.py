@@ -2,6 +2,8 @@ import os
 import sys
 from pathlib import Path
 from datetime import timedelta
+from email.utils import formataddr
+
 from decouple import config
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent
@@ -42,6 +44,8 @@ INSTALLED_APPS = [
     'apps.expenses',
     'apps.purchases',
     'apps.offers',
+    'apps.whatsapp',
+    'apps.payments',
 ]
 
 MIDDLEWARE = [
@@ -142,6 +146,10 @@ REST_FRAMEWORK = {
     # Only views that opt in (public shop sign-up) are throttled
     'DEFAULT_THROTTLE_RATES': {
         'signup': config('SIGNUP_RATE', default='10/hour'),
+        'send_code': '30/hour',
+        'check_code': '60/hour',
+        'whatsapp_code': '10/day',
+        'pay': '20/hour',
     },
 }
 
@@ -200,13 +208,33 @@ SPECTACULAR_SETTINGS = {
 }
 
 # Email Configuration
-EMAIL_BACKEND = config('EMAIL_BACKEND', default='django.core.mail.backends.console.EmailBackend')
-EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com')
-EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
-EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
+EMAIL_HOST = config('EMAIL_HOST', default='')
+EMAIL_PORT = config('EMAIL_PORT', default=465, cast=int)
+# 465 speaks SSL from the start; 587 switches to it (TLS)
+EMAIL_USE_SSL = EMAIL_PORT == 465
+EMAIL_USE_TLS = not EMAIL_USE_SSL
+EMAIL_TIMEOUT = 15
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='')
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='')
-DEFAULT_FROM_EMAIL = config('DEFAULT_FROM_EMAIL', default='noreply@kitchenware.co.tz')
+# Without a mailbox password emails are printed in the server's window instead of sent
+EMAIL_BACKEND = 'django.core.mail.backends.%s.EmailBackend' % ('smtp' if EMAIL_HOST_PASSWORD else 'console')
+EMAIL_FROM_NAME = config('EMAIL_FROM_NAME', default='Klikcel')
+DEFAULT_FROM_EMAIL = formataddr((EMAIL_FROM_NAME, EMAIL_HOST_USER or 'noreply@localhost'))
+EMAIL_IN_BACKGROUND = 'test' not in sys.argv
+# WhatsApp reports go through Kliqo (see apps/whatsapp/kliqo.py)
+KLIQO_URL = config('KLIQO_URL', default='https://api.kliqo.klikcel.com/v1')
+# Its public price list: what shops pay for the reports
+KLIQO_PRICES_URL = config('KLIQO_PRICES_URL', default='https://api.kliqo.klikcel.com/api/billing/catalogue/')
+KLIQO_API_KEY = config('KLIQO_API_KEY', default='')
+KLIQO_PHONE_NUMBER_ID = config('KLIQO_PHONE_NUMBER_ID', default='')
+# Shops pay us through Senjaro Pay (see apps/payments/senjaro.py). Tests never get the keys: they charge real money
+SENJARO_URL = config('SENJARO_URL', default='https://api.senjaropay.com')
+SENJARO_PUBLIC_KEY = '' if 'test' in sys.argv else config('SENJARO_PUBLIC_KEY', default='')
+SENJARO_SECRET_KEY = '' if 'test' in sys.argv else config('SENJARO_SECRET_KEY', default='')
+# Where Senjaro tells us a payment ended. It must be public, so on a developer's computer it never arrives
+SENJARO_WEBHOOK_SITE = config('SENJARO_WEBHOOK_SITE', default='https://api.mpendaemall.com')
+# The website, for links in emails
+SITE_URL = config('SITE_URL', default='http://localhost:3000')
 
 # Cache: Redis when REDIS_CACHE_URL is set (e.g. redis://127.0.0.1:6379/3), otherwise this process's memory.
 # Used for the product lists (apps/products/cache.py). If Redis is down, requests go on without the cache.

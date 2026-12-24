@@ -11,6 +11,7 @@ Columns (header names are matched loosely, in any order):
 - SKU (or barcode) picks the product exactly. A row without one is matched by product name,
   and only when exactly one of the shop's products has that name.
 - Rows with no quantity are rows that didn't come in: they are skipped without a word.
+- Unit costs are in the shop's currency (Settings); the app stores them in TZS.
 - An empty unit cost means the product's current cost price.
 """
 import io
@@ -19,6 +20,7 @@ from django.db.models import F, Q
 
 from apps.products.importer import ImportFileError, _decimal, _norm_header, _read_rows
 from apps.products.models import Product
+from apps.vendors.money import ShopMoney
 
 MAX_ROWS = 5000
 # Products listed by name when a row matches more than one
@@ -65,8 +67,8 @@ def template_products(vendor, suppliers=None, categories=None, low_stock=False):
     return qs.order_by(F('category__name').asc(nulls_last=True), 'name', 'id')
 
 
-def build_template(products):
-    """The template workbook as bytes."""
+def build_template(products, money):
+    """The template workbook as bytes. `money` (ShopMoney) puts costs in the shop's currency."""
     from openpyxl import Workbook
     from openpyxl.styles import Font, PatternFill
     wb = Workbook()
@@ -78,7 +80,7 @@ def build_template(products):
     fill = PatternFill('solid', fgColor='FFF4CC')  # the columns to type in
     for p in products:
         ws.append([p.sku, p.name, p.category.name if p.category else '', p.unit, None,
-                   float(p.cost_price) if p.cost_price else None])
+                   float(money.show(p.cost_price)) if p.cost_price else None])
         row = ws.max_row
         # As text, so Excel never shows a long code as 2.00123E+12 or drops leading zeros
         ws.cell(row=row, column=1).number_format = '@'
@@ -155,6 +157,7 @@ def parse(upload, vendor):
         if p.is_active:
             by_name.setdefault(_name_key(p.name), []).append(p)
 
+    money = ShopMoney(vendor)
     lines, problems, skipped = [], [], 0
     for offset, row in enumerate(data_rows):
         if not any(str(c).strip() for c in row if c is not None):
@@ -183,7 +186,7 @@ def parse(upload, vendor):
         cost_cell = cell(row, 'unit_cost')
         unit_cost = None
         if cost_cell is not None and str(cost_cell).strip() != '':
-            unit_cost = _decimal(cost_cell)
+            unit_cost = money.store(_decimal(cost_cell))
             if unit_cost is None or unit_cost < 0:
                 problem('Unit cost is not a valid amount')
                 continue

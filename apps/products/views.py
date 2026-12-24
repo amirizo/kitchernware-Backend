@@ -396,13 +396,16 @@ class ProductViewSet(VendorScopedMixin, viewsets.ModelViewSet):
         """A ready-to-fill Excel file with the expected columns."""
         from openpyxl import Workbook
         from openpyxl.styles import Font
+        from apps.vendors.money import ShopMoney
+        money = ShopMoney(current_vendor(request))
         wb = Workbook()
         ws = wb.active
         ws.title = 'Products'
         ws.append(['Date', 'Category', 'Supplier', 'Product description', 'Units', 'Price', 'Quantity', 'Sale price'])
         for c in ws[1]:
             c.font = Font(bold=True)
-        ws.append(['2026-12-01', 'Pans', 'Kariakoo Wholesale', 'Non-stick frying pan 28cm - Aluminium, induction ready', 'pcs', 30000, 12, 45000])
+        ws.append(['2026-12-01', 'Shoes', 'Kariakoo Wholesale', 'Canvas shoes - White, size 42', 'pcs',
+                   float(money.show(30000)), 12, float(money.show(45000))])
         for col, width in zip('ABCDEFGH', (12, 16, 22, 50, 8, 12, 10, 12)):
             ws.column_dimensions[col].width = width
         buf = io.BytesIO()

@@ -284,6 +284,16 @@ class ImportCategoryTests(TestCase):
         self.assertEqual(products['White bowl'].supplier, mohamed)
         self.assertIsNone(products['Green tray'].supplier)
 
+    def test_prices_are_read_in_the_shops_currency(self):
+        from apps.vendors.models import ExchangeRate
+        ExchangeRate.objects.create(currency='USD', rate=Decimal('2513'), buying=Decimal('2500'))
+        self.shop.currency = 'USD'
+        self.shop.save()
+        rows = [['08.12.2026', 'Cups', 'Cream cup', 'Pcs', 1.5, 26, 2]]
+        self.client.post('/api/products/import_commit/', {'file': self.sheet(rows)}, format='multipart')
+        product = Product.objects.get(vendor=self.shop)
+        self.assertEqual((product.cost_price, product.price), (3750, 5000))
+
     def test_template_has_a_supplier_column(self):
         import io
         from openpyxl import load_workbook

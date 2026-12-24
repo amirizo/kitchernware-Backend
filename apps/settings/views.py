@@ -10,6 +10,7 @@ from django.utils import timezone
 from django.conf import settings as django_settings
 from apps.core.permissions import IsAdminUser
 from apps.core.tenancy import current_vendor
+from apps.users.security import password_changed, set_new_password
 from .models import SystemSettings, UserPreferences, UserSession, PasswordHistory
 from .serializers import (
     SystemSettingsSerializer, UserPreferencesSerializer, ChangePasswordSerializer,
@@ -44,6 +45,7 @@ def get_user_profile(request):
         'date_joined': user.date_joined,
         'last_login': user.last_login,
         'is_active': user.is_active,
+        'two_factor': user.two_factor,
         'employee_id': user.employee_id,
         'department': user.department,
         'vendor': {'id': user.vendor.id, 'name': user.vendor.name, 'slug': user.vendor.slug} if user.vendor_id else None,
@@ -149,6 +151,7 @@ def change_password(request):
             PasswordHistory.objects.filter(id__in=[p.id for p in old_passwords]).delete()
         
         # Log password change
+        password_changed(user)
         logger.info(f"User {user.username} changed password from IP {ip_address}")
         
         return Response({
@@ -191,7 +194,7 @@ def reset_user_password(request):
                 )
                 
                 # Set new password
-                target_user.set_password(new_password)
+                set_new_password(target_user, new_password, by_admin=True)
                 if force_change:
                     # Force user to change password on next login
                     target_user.last_login = None

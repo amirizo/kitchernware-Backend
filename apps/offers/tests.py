@@ -110,7 +110,7 @@ class OfferSaleTests(OfferFixture):
 class OfferApiTests(OfferFixture):
     def create(self, user=None, **fields):
         return (user or self.admin).client.post('/api/offers/', {
-            'products': [self.pan.id, self.cup.id], 'kind': 'bxgy', 'buy': 2, 'get': 1, **fields}, format='json')
+            'name': 'Christmas sale', 'products': [self.pan.id, self.cup.id], 'kind': 'bxgy', 'buy': 2, 'get': 1, **fields}, format='json')
 
     def test_create_for_several_products_and_show_on_them(self):
         res = self.create()
@@ -124,7 +124,7 @@ class OfferApiTests(OfferFixture):
     def test_edit_and_delete(self):
         self.create()
         pk = Offer.objects.get(product=self.pan).pk
-        res = self.admin.client.put(f'/api/offers/{pk}/', {'kind': 'percent', 'value': '10', 'ends_on': None}, format='json')
+        res = self.admin.client.put(f'/api/offers/{pk}/', {'name': 'New year', 'kind': 'percent', 'value': '10', 'ends_on': None}, format='json')
         self.assertEqual(res.status_code, 200, res.content)
         self.assertEqual((res.data['label'], res.data['buy']), ('10% off', None))
         self.assertEqual(self.admin.client.delete(f'/api/offers/{pk}/').status_code, 204)
@@ -154,7 +154,8 @@ class OfferApiTests(OfferFixture):
         today = timezone.localdate()
         for fields in (
             {'buy': 0}, {'get': None}, {'products': []},
-            {'kind': 'percent', 'value': '100'}, {'kind': 'percent', 'value': '0'}, {'kind': 'percent'},
+            {'name': ''}, {'name': '  '}, {'name': None},
+            {'kind': 'percent', 'value': '100'}, {'kind': 'percent', 'value': '12.5'}, {'kind': 'percent', 'value': '0'}, {'kind': 'percent'},
             {'kind': 'amount', 'value': '500'},  # the cup sells for 500
             {'starts_on': str(today), 'ends_on': str(today - timedelta(days=1))},
         ):

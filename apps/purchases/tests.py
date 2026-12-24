@@ -264,6 +264,17 @@ class PurchaseFileTests(PurchaseFixture):
         res = self.admin_client.get('/api/purchases/template_count/', {'supplier': self.supplier.id})
         self.assertEqual(res.data, {'count': 1})
 
+    def test_files_are_in_the_shops_currency(self):
+        from apps.vendors.models import ExchangeRate
+        ExchangeRate.objects.create(currency='USD', rate=Decimal('2513'), buying=Decimal('2500'))
+        self.shop.currency = 'USD'
+        self.shop.save()
+        self.cup.cost_price = Decimal('5000')
+        self.cup.save()
+        self.assertEqual(self.template(category=self.cups.id)[1][5], 2)
+        res = self.upload([['2001234567890', 'Cream cup', 'Cups', 'pcs', 3, 1.5]])
+        self.assertEqual(Decimal(res.data['lines'][0]['unit_cost']), Decimal('3750'))
+
     def test_several_suppliers_and_categories_can_be_chosen(self):
         from apps.categories.models import Category
         other = Supplier.objects.create(vendor=self.shop, name='Mohamed')

@@ -260,15 +260,19 @@ class SaleCreateSerializer(serializers.ModelSerializer):
         rate = saved.buying if saved else None
         if data.get('cash_currency') == 'USD':
             if not rate:
-                raise serializers.ValidationError({'cash_currency': ['There is no dollar rate yet. Take shillings instead.']})
+                raise serializers.ValidationError({'cash_currency': ['There is no dollar rate yet. Try again in a moment.']})
             if sent_rate != rate:
                 raise serializers.ValidationError({'exchange_rate': [
-                    f'The dollar rate is now TSh {rate:,.2f}. Check the new amount and try again.'
+                    'The dollar rate has changed. Check the new amount and try again.'
                 ]})
             tendered = data.get('cash_tendered')
             if tendered is None or tendered <= 0:
                 raise serializers.ValidationError({'cash_tendered': ['Enter the dollars received.']})
-            data['cash_received'] = (tendered * rate).quantize(Decimal('0.01'))
+            worth = (tendered * rate).quantize(Decimal('0.01'))
+            # The till shows dollars to the nearest cent, so an amount that reads the same pays in full
+            if abs(worth - total) <= rate * Decimal('0.005') + Decimal('0.01'):
+                worth = total
+            data['cash_received'] = worth
         else:
             data['cash_tendered'] = data.get('cash_received')
         data['exchange_rate'] = rate

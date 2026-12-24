@@ -1,3 +1,4 @@
+import re
 from decimal import Decimal
 
 
@@ -18,3 +19,13 @@ def calculate_profit_margin(price, cost_price):
     if cost_price > 0:
         return ((price - cost_price) / cost_price) * 100
     return 0
+
+
+def tanzanian_mobile(text):
+    """"0712 345 678", "+255712345678" or "712345678" as "255712345678". Empty if it isn't one."""
+    digits = re.sub(r'\D', '', text)
+    if digits.startswith('0'):
+        digits = '255' + digits[1:]
+    elif len(digits) == 9:
+        digits = '255' + digits
+    return digits if re.fullmatch(r'255[67]\d{8}', digits) else ''

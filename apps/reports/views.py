@@ -12,6 +12,7 @@ from apps.products.models import Product
 from apps.users.models import User
 from apps.core.permissions import IsAdminUser
 from apps.core.tenancy import current_vendor
+from apps.vendors.money import ShopMoney
 from django.db.models.functions import TruncDate, TruncMonth, TruncWeek
 from datetime import date
 
@@ -193,7 +194,7 @@ def sales_report(request):
     # Handle export - CSV only
     if export_format:
         if export_format.lower() == 'csv':
-            return _export_sales_data(sales, export_format, report)
+            return _export_sales_data(sales, export_format, report, ShopMoney(vendor))
         else:
             return Response({'error': 'Only CSV export format is supported.'}, status=400)
     
@@ -279,7 +280,7 @@ def seller_performance(request):
     # Handle export - CSV only
     if export_format:
         if export_format.lower() == 'csv':
-            return _export_seller_performance(sellers_data, export_format, performance_summary)
+            return _export_seller_performance(sellers_data, export_format, performance_summary, ShopMoney(vendor))
         else:
             return Response({'error': 'Only CSV export format is supported.'}, status=400)
     
@@ -356,7 +357,7 @@ def inventory_report(request):
     # Handle export - CSV only
     if export_format:
         if export_format.lower() == 'csv':
-            return _export_inventory_report(products, export_format, report)
+            return _export_inventory_report(products, export_format, report, ShopMoney(vendor))
         else:
             return Response({'error': 'Only CSV export format is supported.'}, status=400)
     
@@ -388,10 +389,10 @@ def export_sales_report(request):
         except ValueError:
             return Response({'error': 'Invalid end_date format. Use ISO format.'}, status=400)
     
-    return _export_sales_csv(sales)
+    return _export_sales_csv(sales, ShopMoney(vendor))
 
 
-def _export_sales_csv(sales):
+def _export_sales_csv(sales, money):
     """Export sales as CSV"""
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = f'attachment; filename="sales_report_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
@@ -401,7 +402,7 @@ def _export_sales_csv(sales):
     # Write header
     writer.writerow([
         'Receipt Number', 'Date', 'Seller', 'Customer', 'Customer Phone',
-        'Subtotal', 'Tax', 'Discount', 'Total', 'Payment Method', 'Status',
+        'Subtotal', 'Tax', 'Discount', f'Total ({money.code})', 'Payment Method', 'Status',
         'Items Count', 'Notes'
     ])
     
@@ -413,10 +414,10 @@ def _export_sales_csv(sales):
             sale.seller.get_full_name(),
             sale.customer_name or 'N/A',
             sale.customer_phone or 'N/A',
-            str(sale.subtotal),
-            str(sale.tax),
-            str(sale.discount),
-            str(sale.total),
+            str(money.show(sale.subtotal)),
+            str(money.show(sale.tax)),
+            str(money.show(sale.discount)),
+            str(money.show(sale.total)),
             sale.payment_method,
             sale.status,
             sale.items.count(),
@@ -432,10 +433,10 @@ def export_products_report(request):
     """Export products/inventory report as CSV"""
     vendor = current_vendor(request)
     products = Product.objects.filter(vendor=vendor, is_active=True).select_related('category', 'supplier')
-    return _export_products_csv(products)
+    return _export_products_csv(products, ShopMoney(vendor))
 
 
-def _export_products_csv(products):
+def _export_products_csv(products, money):
     """Export products as CSV"""
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = f'attachment; filename="products_report_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
@@ -444,7 +445,7 @@ def _export_products_csv(products):
     
     # Write header
     writer.writerow([
-        'SKU', 'Name', 'Category', 'Price', 'Cost Price', 'Stock', 'Min Stock',
+        'SKU', 'Name', 'Category', f'Price ({money.code})', f'Cost Price ({money.code})', 'Stock', 'Min Stock',
         'Unit', 'Brand', 'Supplier', 'Material', 'Weight', 'Profit Margin',
         'Stock Status', 'Inventory Value', 'Created Date'
     ])
@@ -458,8 +459,8 @@ def _export_products_csv(products):
             product.sku,
             product.name,
             product.category.name if product.category else 'N/A',
-            str(product.price),
-            str(product.cost_price),
+            str(money.show(product.price)),
+            str(money.show(product.cost_price)),
             product.stock,
             product.min_stock,
             product.unit,
@@ -469,7 +470,7 @@ def _export_products_csv(products):
             str(product.weight) if product.weight else 'N/A',
             f"{product.profit_margin:.2f}%" if hasattr(product, 'profit_margin') else 'N/A',
             stock_status,
-            str(inventory_value),
+            str(money.show(inventory_value)),
             product.created_at.strftime('%Y-%m-%d')
         ])
     
@@ -487,10 +488,10 @@ def export_users_report(request):
     if role_filter:
         users = users.filter(role=role_filter)
     
-    return _export_users_csv(users)
+    return _export_users_csv(users, ShopMoney(vendor))
 
 
-def _export_users_csv(users):
+def _export_users_csv(users, money):
     """Export users as CSV"""
     response = HttpResponse(content_type='text/csv')
     response['Content-Disposition'] = f'attachment; filename="users_report_{timezone.now().strftime("%Y%m%d_%H%M")}.csv"'
@@ -516,7 +517,7 @@ def _export_users_csv(users):
             user.phone or 'N/A',
             user.employee_id or 'N/A',
             user.department or 'N/A',
-            str(user.salary) if user.salary else 'N/A',
+            str(money.show(user.salary)) if user.salary else 'N/A',
             str(user.commission_rate) if user.commission_rate else 'N/A',
             'Yes' if user.is_active else 'No',
             user.date_joined.strftime('%Y-%m-%d'),
@@ -526,7 +527,7 @@ def _export_users_csv(users):
     return response
 
 
-def _export_sales_data(sales, format_type, report_data):
+def _export_sales_data(sales, format_type, report_data, money):
     """Export sales data with summary - CSV only"""
     if format_type.lower() != 'csv':
         return Response({'error': 'Only CSV export format is supported.'}, status=400)
@@ -539,8 +540,8 @@ def _export_sales_data(sales, format_type, report_data):
     # Write summary header
     writer.writerow(['SALES REPORT SUMMARY'])
     writer.writerow(['Total Sales', report_data['summary']['total_sales']])
-    writer.writerow(['Total Revenue', f"TZS {report_data['summary']['total_revenue']:,.2f}"])
-    writer.writerow(['Average Sale', f"TZS {report_data['summary']['average_sale']:,.2f}"])
+    writer.writerow(['Total Revenue', money.text(report_data['summary']['total_revenue'])])
+    writer.writerow(['Average Sale', money.text(report_data['summary']['average_sale'])])
     writer.writerow(['Total Items Sold', report_data['summary']['total_items_sold']])
     writer.writerow([])  # Empty row
     
@@ -548,7 +549,7 @@ def _export_sales_data(sales, format_type, report_data):
     writer.writerow(['DETAILED SALES DATA'])
     writer.writerow([
         'Receipt Number', 'Date', 'Seller', 'Customer', 'Customer Phone',
-        'Subtotal', 'Tax', 'Discount', 'Total', 'Payment Method', 'Status', 'Items Count'
+        'Subtotal', 'Tax', 'Discount', f'Total ({money.code})', 'Payment Method', 'Status', 'Items Count'
     ])
     
     # Write sales data
@@ -559,10 +560,10 @@ def _export_sales_data(sales, format_type, report_data):
             sale.seller.get_full_name(),
             sale.customer_name or 'N/A',
             sale.customer_phone or 'N/A',
-            str(sale.subtotal),
-            str(sale.tax),
-            str(sale.discount),
-            str(sale.total),
+            str(money.show(sale.subtotal)),
+            str(money.show(sale.tax)),
+            str(money.show(sale.discount)),
+            str(money.show(sale.total)),
             sale.payment_method,
             sale.status,
             sale.items.count()
@@ -571,7 +572,7 @@ def _export_sales_data(sales, format_type, report_data):
     return response
 
 
-def _export_seller_performance(sellers_data, format_type, summary):
+def _export_seller_performance(sellers_data, format_type, summary, money):
     """Export seller performance data - CSV only"""
     if format_type.lower() != 'csv':
         return Response({'error': 'Only CSV export format is supported.'}, status=400)
@@ -585,7 +586,7 @@ def _export_seller_performance(sellers_data, format_type, summary):
     writer.writerow(['SELLER PERFORMANCE SUMMARY'])
     writer.writerow(['Total Sellers', summary['total_sellers']])
     writer.writerow(['Active Sellers', summary['active_sellers']])
-    writer.writerow(['Total Revenue Generated', f"TZS {summary['total_revenue_generated']:,.2f}"])
+    writer.writerow(['Total Revenue Generated', money.text(summary['total_revenue_generated'])])
     writer.writerow([])
     
     # Write headers
@@ -603,11 +604,11 @@ def _export_seller_performance(sellers_data, format_type, summary):
             seller['employee_id'] or 'N/A',
             seller['email'],
             seller['total_sales'],
-            f"TZS {seller['total_revenue']:,.2f}",
-            f"TZS {seller['average_sale']:,.2f}",
+            money.text(seller['total_revenue']),
+            money.text(seller['average_sale']),
             seller['total_items_sold'],
             f"{seller['commission_rate']:.2f}%",
-            f"TZS {seller['estimated_commission']:,.2f}",
+            money.text(seller['estimated_commission']),
             f"{seller['performance_score']:,.2f}",
             seller['last_sale'] or 'Never'
         ])
@@ -615,7 +616,7 @@ def _export_seller_performance(sellers_data, format_type, summary):
     return response
 
 
-def _export_inventory_report(products, format_type, report_data):
+def _export_inventory_report(products, format_type, report_data, money):
     """Export inventory data with financial metrics - CSV only"""
     if format_type.lower() != 'csv':
         return Response({'error': 'Only CSV export format is supported.'}, status=400)
@@ -628,9 +629,9 @@ def _export_inventory_report(products, format_type, report_data):
     # Write summary
     writer.writerow(['INVENTORY REPORT SUMMARY'])
     writer.writerow(['Total Products', report_data['summary']['total_products']])
-    writer.writerow(['Stock Value', f"TZS {report_data['summary']['stock_value']:,.2f}"])
-    writer.writerow(['Cost Value', f"TZS {report_data['summary']['cost_value']:,.2f}"])
-    writer.writerow(['Potential Profit', f"TZS {report_data['summary']['potential_profit']:,.2f}"])
+    writer.writerow(['Stock Value', money.text(report_data['summary']['stock_value'])])
+    writer.writerow(['Cost Value', money.text(report_data['summary']['cost_value'])])
+    writer.writerow(['Potential Profit', money.text(report_data['summary']['potential_profit'])])
     writer.writerow(['Low Stock Products', report_data['summary']['low_stock_products']])
     writer.writerow(['Out of Stock Products', report_data['summary']['out_of_stock_products']])
     writer.writerow([])
@@ -654,11 +655,11 @@ def _export_inventory_report(products, format_type, report_data):
             product.category.name if product.category else 'N/A',
             product.stock,
             product.min_stock,
-            f"TZS {product.price:,.2f}",
-            f"TZS {product.cost_price:,.2f}",
-            f"TZS {stock_value:,.2f}",
-            f"TZS {cost_value:,.2f}",
-            f"TZS {potential_profit:,.2f}",
+            money.text(product.price),
+            money.text(product.cost_price),
+            money.text(stock_value),
+            money.text(cost_value),
+            money.text(potential_profit),
             f"{product.profit_margin:.2f}%",
             stock_status
         ])
@@ -676,7 +677,7 @@ def profit_and_loss(request):
     report = pnl.build(vendor, start, end)
     if request.query_params.get('export') == 'xlsx':
         response = HttpResponse(
-            pnl.to_xlsx(report, company=vendor.name),
+            pnl.to_xlsx(report, company=vendor.name, money=ShopMoney(vendor)),
             content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
         )
         response['Content-Disposition'] = f'attachment; filename="profit-and-loss_{start}_{end}.xlsx"'

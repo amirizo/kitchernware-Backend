@@ -10,6 +10,7 @@ from rest_framework.response import Response
 
 from apps.core.permissions import IsAdminUser
 from apps.core.tenancy import VendorScopedMixin, current_vendor
+from apps.vendors.money import ShopMoney
 
 from .models import Purchase, Supplier, SupplierPayment
 from .serializers import (
@@ -182,7 +183,8 @@ class PurchaseViewSet(VendorScopedMixin, mixins.ListModelMixin, mixins.RetrieveM
     def import_template(self, request):
         """An Excel file of the shop's products (filtered by supplier, category, low stock) with
         their SKUs filled in, ready for the quantities of a delivery."""
-        data = importer.build_template(self._template_products(request))
+        data = importer.build_template(
+            self._template_products(request), ShopMoney(current_vendor(request)))
         response = HttpResponse(data, content_type='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
         response['Content-Disposition'] = 'attachment; filename="purchase-template.xlsx"'
         return response

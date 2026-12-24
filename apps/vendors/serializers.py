@@ -4,7 +4,8 @@ from django.db import transaction
 from rest_framework import serializers
 
 from .exchange import saved_rate
-from .models import Vendor
+from .models import Plan, Vendor
+from .subscription import state
 
 User = get_user_model()
 
@@ -26,15 +27,22 @@ class VendorSerializer(serializers.ModelSerializer):
     revenue = serializers.DecimalField(max_digits=16, decimal_places=2, read_only=True)
     last_sale_at = serializers.DateTimeField(read_only=True)
     owner = serializers.SerializerMethodField()
+    subscription = serializers.SerializerMethodField()
 
     class Meta:
         model = Vendor
         fields = [
             'id', 'name', 'slug', 'email', 'phone', 'address', 'is_active', 'notes',
-            'members_count', 'products_count', 'sales_count', 'revenue', 'last_sale_at', 'owner',
+            'members_count', 'products_count', 'sales_count', 'revenue', 'last_sale_at', 'owner', 'subscription',
             'created_at', 'updated_at',
         ]
         read_only_fields = ['slug', 'created_at', 'updated_at']
+
+    def get_subscription(self, vendor):
+        # One lookup of the plan for a whole list of shops
+        if 'plan' not in self.context:
+            self.context['plan'] = Plan.current()
+        return state(vendor, self.context['plan'])
 
     def get_owner(self, vendor):
         admin = vendor.members.filter(role='admin').order_by('date_joined').first()
@@ -110,13 +118,17 @@ class ShopProfileSerializer(serializers.ModelSerializer):
     # When the dollar rate was published, and by whom
     usd_rate_at = serializers.SerializerMethodField()
     usd_rate_source = serializers.SerializerMethodField()
+    subscription = serializers.SerializerMethodField()
 
     class Meta:
         model = Vendor
         fields = ['id', 'name', 'slug', 'email', 'phone', 'address', 'logo', 'max_seller_discount',
                   'currency', 'usd_rate', 'usd_cash_rate', 'usd_rate_at',
-                  'usd_rate_source', 'is_active', 'created_at']
+                  'usd_rate_source', 'subscription', 'alert_low_stock', 'alert_subscription', 'is_active', 'created_at']
         read_only_fields = ['id', 'slug', 'is_active', 'created_at']
+
+    def get_subscription(self, vendor):
+        return state(vendor)
 
     def get_usd_rate_at(self, vendor):
         found = saved_rate()

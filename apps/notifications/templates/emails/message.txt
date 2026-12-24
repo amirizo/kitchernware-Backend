@@ -1,0 +1,20 @@
+{% autoescape off %}{{ title }}{% if shop %}
+{{ shop }}{% endif %}
+
+{% for text in intro %}{{ text }}
+
+{% endfor %}{% if code %}    {{ code }}
+
+{% endif %}{% for label, value in facts %}{{ label }}: {{ value }}
+{% endfor %}
+{% if table %}{{ table.head|join:" | " }}
+{% endif %}{% for row in table.rows %}{{ row|join:" | " }}
+{% endfor %}{% if more %}{{ more }}
+{% endif %}
+{% if button %}{{ button.label }}: {{ button.url }}
+{% endif %}
+{% if note %}{{ note }}
+{% endif %}
+--
+{% if reason %}{{ reason }}
+{% endif %}Sent by {{ sender }}{% endautoescape %}

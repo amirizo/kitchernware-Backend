@@ -441,6 +441,20 @@ class DollarPaymentTests(TestCase):
         self.assertEqual((sale.total, sale.cash_received, sale.change_amount), (45000, 52000, 7000))
         self.assertEqual(sale.status, 'completed')
 
+    def test_the_exact_amount_shown_in_dollars_pays_in_full(self):
+        # 45,000 / 2,600 = 17.3077, shown as $17.31; a price can also round down, as 45,040 does to $17.32
+        for total, tendered in (('45000', '17.31'), ('45040', '17.32')):
+            Product = type(self.product)
+            Product.objects.update(price=Decimal(total))
+            res = self.client.post('/api/sales/', {
+                'customer_name': 'Walk-in', 'subtotal': total, 'total': total,
+                'cash_currency': 'USD', 'cash_tendered': tendered, 'exchange_rate': '2600',
+                'items': [{'product': self.product.id, 'quantity': 1, 'unit_price': total}],
+            }, format='json')
+            self.assertEqual(res.status_code, 201, res.content)
+            sale = Sale.objects.latest('id')
+            self.assertEqual((sale.change_amount, sale.cash_received, sale.status), (0, Decimal(total), 'completed'))
+
     def test_a_later_rate_leaves_the_sale_alone(self):
         self.sell(cash_currency='USD', cash_tendered='20', exchange_rate='2600')
         ExchangeRate.objects.update(buying=Decimal('3000'))

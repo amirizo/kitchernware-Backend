@@ -1,5 +1,7 @@
 from rest_framework import serializers
+from apps.vendors.subscription import state
 from .models import User
+from .security import set_new_password
 
 
 class VendorField(serializers.Serializer):
@@ -13,6 +15,10 @@ class VendorField(serializers.Serializer):
     usd_rate = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
     # The lower rate the till counts dollar cash at
     usd_cash_rate = serializers.DecimalField(max_digits=10, decimal_places=2, read_only=True)
+    subscription = serializers.SerializerMethodField()
+
+    def get_subscription(self, vendor):
+        return state(vendor)
 
 
 class UserSerializer(serializers.ModelSerializer):
@@ -88,9 +94,9 @@ class UserCreateUpdateSerializer(serializers.ModelSerializer):
         password = validated_data.pop('password', None)
         for attr, value in validated_data.items():
             setattr(instance, attr, value)
-        if password:
-            instance.set_password(password)
         instance.save()
+        if password:
+            set_new_password(instance, password, by_admin=True)
         return instance
 
 
@@ -100,3 +106,5 @@ class OwnProfileSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = ['username', 'email', 'first_name', 'last_name', 'phone', 'address', 'avatar']
+        # Whoever reads this mailbox can reset the password, so it isn't changed with a mere session
+        read_only_fields = ['email']

@@ -193,6 +193,71 @@ class PlatformTests(ShopFixture):
         summary = self.client_for(self.platform).get('/api/vendors/summary/').data
         self.assertEqual((summary['vendors'], summary['members']), (2, 4))
 
+    def test_platform_admin_sees_every_user(self):
+        platform = self.client_for(self.platform)
+        a = self.shops['a']
+
+        def emails(**params):
+            res = platform.get('/api/vendors/users/', params)
+            self.assertEqual(res.status_code, 200, res.content)
+            return sorted(r['email'] for r in res.data['results'])
+
+        self.assertEqual(emails(), ['admin-a@example.com', 'admin-b@example.com', 'root@example.com', 'seller-a@example.com', 'seller-b@example.com'])
+        self.assertEqual(emails(role='seller'), ['seller-a@example.com', 'seller-b@example.com'])
+        self.assertEqual(emails(search='shop b admin'), ['admin-b@example.com'])
+        a['seller'].is_active = False
+        a['seller'].save()
+        self.assertEqual(emails(is_active='false'), ['seller-a@example.com'])
+        row = platform.get('/api/vendors/users/', {'search': 'seller-a'}).data['results'][0]
+        self.assertEqual(row['vendor'], {'id': a['vendor'].id, 'name': 'Shop A', 'is_active': True})
+        self.assertNotIn('salary', row)
+        self.assertEqual(self.client_for(a['admin']).get('/api/vendors/users/').status_code, 403)
+
+    def test_platform_admin_opens_a_user(self):
+        a = self.shops['a']
+        Sale.objects.create(vendor=a['vendor'], seller=a['seller'], subtotal=100, total=100, status='completed', customer_name='Private Person')
+        platform = self.client_for(self.platform)
+        res = platform.get(f"/api/vendors/users/{a['seller'].id}/")
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertEqual((res.data['vendor']['name'], res.data['two_factor']), ('Shop A', False))
+        sales = res.data['sales']
+        self.assertEqual((sales['totals']['sales_count'], sales['totals']['revenue'], len(sales['recent']), len(sales['trend'])), (1, 100, 1, 30))
+        self.assertNotIn('gross_profit', sales['totals'])
+        self.assertNotIn('Private Person', res.content.decode())
+        self.assertIsNone(platform.get(f'/api/vendors/users/{self.platform.id}/').data['sales'])
+        self.assertEqual(platform.get('/api/vendors/users/999999/').status_code, 404)
+        shop_admin = self.client_for(a['admin'])
+        self.assertEqual(shop_admin.get(f"/api/vendors/users/{a['seller'].id}/").status_code, 403)
+        # The shop's own page about them still has everything
+        own = shop_admin.get(f"/api/users/{a['seller'].id}/insights/").data
+        self.assertEqual((own['totals']['revenue'], own['recent_sales'][0]['customer']), (100, 'Private Person'))
+        self.assertIn('gross_profit', own['totals'])
+
+    def test_platform_admin_edits_a_users_details(self):
+        platform = self.client_for(self.platform)
+        a, seller = self.shops['a'], self.shops['a']['seller']
+        url = f"/api/vendors/{a['vendor'].id}/members/{seller.id}/"
+        with mock.patch('apps.vendors.views.notify') as notify:
+            res = platform.put(url, {'first_name': ' Asha ', 'phone': '0712'}, format='json')
+            self.assertEqual(res.status_code, 200, res.content)
+            notify.assert_not_called()
+            res = platform.put(url, {'email': 'Asha@Example.com'}, format='json')
+            self.assertEqual(res.status_code, 200, res.content)
+            notify.assert_called_once()
+        seller.refresh_from_db()
+        self.assertEqual((seller.first_name, seller.phone, seller.email, seller.role, seller.is_active), ('Asha', '0712', 'asha@example.com', 'seller', True))
+        self.client_for(seller)  # signs in with the new email
+        for bad in ({'email': 'ADMIN-b@example.com'}, {'email': 'nope'}, {'first_name': ''}, {'phone': '1' * 30}):
+            self.assertEqual(platform.put(url, bad, format='json').status_code, 400, bad)
+        # An account from before today's roles can be edited, and given one of them
+        User.objects.filter(pk=seller.pk).update(role='customer')
+        self.assertEqual(platform.put(url, {'phone': '0713'}, format='json').status_code, 200)
+        self.assertEqual(platform.put(url, {'role': 'customer'}, format='json').status_code, 400)
+        self.assertEqual(platform.put(url, {'role': 'seller'}, format='json').data['role'], 'seller')
+        # Not through another shop, and not by a shop's own admin
+        self.assertEqual(platform.put(f"/api/vendors/{self.shops['b']['vendor'].id}/members/{seller.id}/", {'phone': '1'}, format='json').status_code, 404)
+        self.assertEqual(self.client_for(a['admin']).put(url, {'phone': '1'}, format='json').status_code, 403)
+
     def test_suspending_a_shop_locks_out_its_team(self):
         a = self.shops['a']
         client = self.client_for(a['seller'])  # token issued before suspension
@@ -203,6 +268,25 @@ class PlatformTests(ShopFixture):
         self.assertEqual(res.status_code, 401)
         # Other shops are unaffected
         self.assertEqual(self.client_for(self.shops['b']['seller']).get('/api/products/').status_code, 200)
+
+    def test_reactivating_a_shop_lets_its_team_back_in(self):
+        a = self.shops['a']
+        client = self.client_for(a['seller'])  # token issued before suspension
+        platform = self.client_for(self.platform)
+        url = f"/api/vendors/{a['vendor'].id}/"
+        login = {'email': a['seller'].email, 'password': PASSWORD}
+        self.assertEqual(platform.patch(url, {'is_active': False}, format='json').status_code, 200)
+        self.assertEqual(client.get('/api/products/').status_code, 401)
+
+        res = platform.patch(url, {'is_active': True}, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
+        self.assertTrue(res.data['is_active'])
+        # The old session works again, and so does a new sign-in; the shop's data is still there
+        res = client.get('/api/products/')
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(len(res.data['results']), 1)
+        res = APIClient().post('/api/auth/login/', login, format='json')
+        self.assertEqual(res.status_code, 200, res.content)
 
     def test_shop_admin_edits_own_shop(self):
         admin = self.client_for(self.shops['a']['admin'])
@@ -233,6 +317,45 @@ class ShopCurrencyTests(ShopFixture):
         self.shops['b']['vendor'].refresh_from_db()
         self.assertEqual(self.shops['b']['vendor'].currency, 'TZS')
         self.assertEqual(admin.put('/api/vendors/current/', {'currency': 'EUR'}, format='json').status_code, 400)
+
+
+class ReportFileCurrencyTests(TestCase):
+    """Downloaded reports are in the shop's currency."""
+
+    def setUp(self):
+        D = Decimal
+        self.shop = Vendor.objects.create(name='Shop A')
+        ExchangeRate.objects.create(currency='USD', rate=D('2513'), buying=D('2500'))
+        admin = User.objects.create_user(username='adm', email='adm@example.com', password='x', vendor=self.shop, role='admin')
+        Product.objects.create(vendor=self.shop, name='Shoe', sku='S1', price=D('5000'), cost_price=D('2500'), stock=4)
+        Expense.objects.create(vendor=self.shop, date=timezone.localdate(), category='other', description='Rent', amount=D('10000'))
+        self.client = APIClient()
+        self.client.force_authenticate(admin)
+
+    def files(self):
+        import io
+        from openpyxl import load_workbook
+        res = self.client.get('/api/reports/pnl/', {'export': 'xlsx'})
+        rows = [r for r in load_workbook(io.BytesIO(res.content)).worksheets[0].iter_rows(values_only=True)]
+        expenses = next(r[1] for r in rows if r[0] == 'Total expenses')
+        csvs = [self.client.get(url).content.decode() for url in
+                ('/api/reports/exports/products/', '/api/reports/exports/sales/')]
+        return rows[2][0], expenses, csvs
+
+    def test_shillings_then_dollars(self):
+        title, expenses, csvs = self.files()
+        self.assertIn('(TZS)', title)
+        self.assertEqual(expenses, -10000)
+        self.assertIn('20000.00', csvs[0])
+        self.shop.currency = 'USD'
+        self.shop.save()
+        title, expenses, csvs = self.files()
+        self.assertIn('(USD)', title)
+        self.assertEqual(expenses, -4)
+        self.assertIn('8.00', csvs[0])
+        self.assertIn('Price (USD)', csvs[0])
+        for text in csvs:
+            self.assertNotIn('TZS', text)
 
 
 class ExchangeRateTests(TestCase):

@@ -1,6 +1,7 @@
 from django.contrib.auth import get_user_model
 from django.contrib.auth.password_validation import validate_password
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.core.validators import validate_email
 from django.db.models import Count, DecimalField, IntegerField, Max, OuterRef, Q, Subquery, Sum, Value
 from datetime import timedelta
 
@@ -8,7 +9,8 @@ from django.db import transaction
 from django.db.models import F
 from django.db.models.functions import Coalesce, TruncDate
 from django.utils import timezone
-from rest_framework import filters, mixins, permissions, status, viewsets
+from django_filters.rest_framework import DjangoFilterBackend
+from rest_framework import filters, generics, mixins, permissions, serializers, status, viewsets
 from rest_framework.decorators import action, api_view, permission_classes
 from rest_framework.response import Response
 
@@ -16,9 +18,12 @@ from apps.core.permissions import IsPlatformAdmin
 from apps.core.tenancy import current_vendor
 from apps.products.models import Product
 from apps.sales.models import Sale
+from apps.users.insights import member_insights
 from apps.users.serializers import UserDetailSerializer
 
+from apps.users.security import notify, set_new_password
 from .models import Vendor
+from .subscription import DUE_SOON_DAYS
 from .serializers import ShopProfileSerializer, VendorCreateSerializer, VendorSerializer, unique_username
 
 User = get_user_model()
@@ -58,6 +63,12 @@ def period_totals(sales, start, end=None):
     return float(agg['revenue']), agg['count']
 
 
+def due_for_renewal(qs):
+    """Active shops whose time has ended or ends within a week."""
+    soon = timezone.localdate() + timedelta(days=DUE_SOON_DAYS)
+    return qs.filter(is_active=True, subscription_ends_on__lte=soon).exclude(subscription=Vendor.FREE)
+
+
 def with_stats(qs):
     completed = Sale.objects.filter(vendor=OuterRef('pk'), status='completed').order_by().values('vendor')
     return qs.annotate(
@@ -90,6 +101,8 @@ class VendorViewSet(
         active = self.request.query_params.get('is_active')
         if active in ('true', 'false'):
             qs = qs.filter(is_active=active == 'true')
+        if self.request.query_params.get('due') == 'true':
+            qs = due_for_renewal(qs)
         return qs
 
     def get_serializer_class(self):
@@ -141,6 +154,7 @@ class VendorViewSet(
             'suspended_vendors': vendors['total'] - vendors['active'],
             'new_vendors_30d': Vendor.objects.filter(created_at__gte=month_ago).count(),
             'quiet_vendors': quiet,
+            'due_vendors': due_for_renewal(Vendor.objects.all()).count(),
             'members': User.objects.filter(vendor__isnull=False).count(),
             'sales_count': sales['count'],
             'revenue': float(sales['revenue']),
@@ -226,7 +240,10 @@ class VendorViewSet(
 
     @action(detail=True, methods=['put', 'patch'], url_path=r'members/(?P<user_id>\d+)')
     def member_detail(self, request, pk=None, user_id=None):
-        """Change a member's role or switch their account off/on. A shop always keeps one active admin."""
+        """
+        Change a member's name, email, phone or role, or switch their account off/on: only the
+        fields sent. A shop always keeps one active admin.
+        """
         vendor = self.get_object()
         member = vendor.members.filter(pk=user_id).first()
         if member is None:
@@ -235,8 +252,11 @@ class VendorViewSet(
         is_active = request.data.get('is_active', member.is_active)
         if isinstance(is_active, str):
             is_active = is_active.lower() == 'true'
-        if role not in ('admin', 'seller'):
+        if 'role' in request.data and role not in ('admin', 'seller'):
             return Response({'role': ['Choose Admin or Seller.']}, status=status.HTTP_400_BAD_REQUEST)
+        details, errors = self._member_details(request.data, member)
+        if errors:
+            return Response(errors, status=status.HTTP_400_BAD_REQUEST)
         loses_admin = member.role == 'admin' and member.is_active and (role != 'admin' or not is_active)
         with transaction.atomic():
             if loses_admin and not vendor.members.filter(role='admin', is_active=True).exclude(pk=member.pk).exists():
@@ -244,10 +264,38 @@ class VendorViewSet(
                     {'detail': 'A shop needs at least one active admin. Make someone else an admin first.'},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+            if details.get('email', member.email) != member.email:
+                # To the old address: its owner should know, whoever asked for it
+                notify(member, 'Your sign-in email was changed',
+                       f"An administrator changed the email you sign in with to {details['email']}.")
+            for field, value in details.items():
+                setattr(member, field, value)
             member.role = role
             member.is_active = bool(is_active)
-            member.save(update_fields=['role', 'is_active'])
+            member.save(update_fields=['role', 'is_active', *details])
         return Response(UserDetailSerializer(member, context={'request': request}).data)
+
+    @staticmethod
+    def _member_details(data, member):
+        """The name, email and phone that were sent, tidied, and what is wrong with them."""
+        details = {f: str(data[f] or '').strip() for f in ('first_name', 'last_name', 'email', 'phone') if f in data}
+        errors = {}
+        if details.get('first_name') == '':
+            errors['first_name'] = ['Enter a first name.']
+        if 'email' in details:
+            details['email'] = details['email'].lower()
+            try:
+                validate_email(details['email'])
+            except DjangoValidationError:
+                errors['email'] = ['Enter a valid email address.']
+            else:
+                if User.objects.filter(email__iexact=details['email']).exclude(pk=member.pk).exists():
+                    errors['email'] = ['An account with this email already exists.']
+        for field in details:
+            longest = User._meta.get_field(field).max_length
+            if field not in errors and len(details[field]) > longest:
+                errors[field] = [f'Use at most {longest} characters.']
+        return details, errors
 
     @action(detail=True, methods=['post'])
     def reset_password(self, request, pk=None):
@@ -261,9 +309,60 @@ class VendorViewSet(
             validate_password(password, member)
         except DjangoValidationError as exc:
             return Response({'password': list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
-        member.set_password(password)
-        member.save(update_fields=['password'])
+        set_new_password(member, password, by_admin=True)
         return Response({'detail': f'Password changed for {member.get_full_name() or member.email}.'})
+
+
+class PlatformUserSerializer(serializers.ModelSerializer):
+    vendor = serializers.SerializerMethodField()
+
+    class Meta:
+        model = User
+        fields = ['id', 'email', 'first_name', 'last_name', 'phone', 'role', 'is_active', 'date_joined', 'last_login', 'vendor']
+
+    def get_vendor(self, user):
+        return user.vendor and {'id': user.vendor_id, 'name': user.vendor.name, 'is_active': user.vendor.is_active}
+
+
+class PlatformUserList(generics.ListAPIView):
+    """
+    Platform admins: everyone who can sign in, in every shop. ?role=, ?is_active=true|false, ?search=
+    They are changed through their shop (members above). Platform admins are listed, but not changed here.
+    """
+    permission_classes = [IsPlatformAdmin]
+    serializer_class = PlatformUserSerializer
+    queryset = User.objects.select_related('vendor')
+    filter_backends = [DjangoFilterBackend, filters.SearchFilter, filters.OrderingFilter]
+    filterset_fields = ['role', 'is_active']
+    search_fields = ['first_name', 'last_name', 'email', 'phone', 'vendor__name']
+    ordering_fields = ['date_joined', 'last_login', 'first_name']
+    ordering = ['-date_joined']
+
+
+class PlatformUserDetailSerializer(PlatformUserSerializer):
+    sales = serializers.SerializerMethodField()
+
+    class Meta(PlatformUserSerializer.Meta):
+        fields = [*PlatformUserSerializer.Meta.fields, 'address', 'two_factor', 'sales']
+
+    def get_sales(self, user):
+        """How they sell. The shop's profit and its customers' names are the shop's own business."""
+        if not user.vendor_id:
+            return None
+        found = member_insights(user)
+        totals = ('revenue', 'sales_count', 'average_sale', 'units_sold', 'last_sale', 'month_revenue')
+        return {
+            'totals': {key: found['totals'][key] for key in totals},
+            'trend': found['trend'],
+            'recent': [{k: v for k, v in sale.items() if k != 'customer'} for sale in found['recent_sales']],
+        }
+
+
+class PlatformUserDetail(generics.RetrieveAPIView):
+    """Platform admins: one user, with how they sell."""
+    permission_classes = [IsPlatformAdmin]
+    serializer_class = PlatformUserDetailSerializer
+    queryset = User.objects.select_related('vendor')
 
 
 @api_view(['GET', 'PUT', 'PATCH'])

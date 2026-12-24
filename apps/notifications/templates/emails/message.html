@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{ subject }}</title>
+</head>
+<body style="margin:0;padding:0;background-color:#f3f5fa;-webkit-text-size-adjust:100%;">
+<div style="display:none;max-height:0;overflow:hidden;">{{ intro.0 }}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background-color:#f3f5fa;">
+<tr><td align="center" style="padding:32px 12px;">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:560px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#111827;">
+<tr><td bgcolor="#1e3f97" style="background-color:#1e3f97;border-radius:16px 16px 0 0;padding:32px;">
+{% if shop %}<p style="margin:0 0 8px;font-size:14px;line-height:20px;color:#cfdaf6;">{{ shop }}</p>{% endif %}
+<h1 style="margin:0;font-size:26px;line-height:32px;font-weight:600;letter-spacing:-0.5px;color:#ffffff;">{{ title }}</h1>
+</td></tr>
+<tr><td bgcolor="#ffffff" style="background-color:#ffffff;border-radius:0 0 16px 16px;padding:32px;">
+{% for text in intro %}<p style="margin:0 0 16px;font-size:16px;line-height:25px;">{{ text }}</p>
+{% endfor %}{% if code %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;"><tr><td align="center" bgcolor="#eaf0fd" style="background-color:#eaf0fd;border-radius:12px;padding:22px 8px;font-size:34px;line-height:40px;font-weight:700;letter-spacing:10px;text-indent:10px;color:#1e3f97;">{{ code }}</td></tr></table>
+{% endif %}{% if facts %}<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 24px;">{% for label, value in facts %}
+<tr><td style="padding:8px 16px 8px 0;font-size:15px;line-height:22px;color:#5b6474;vertical-align:top;">{{ label }}</td><td align="right" style="padding:8px 0;font-size:15px;line-height:22px;font-weight:600;">{{ value }}</td></tr>{% endfor %}
+</table>
+{% endif %}{% if table %}<table width="100%" cellpadding="0" cellspacing="0" border="0" style="margin:8px 0 16px;border-collapse:collapse;">
+<tr>{% for cell in table.head %}<th align="{% if forloop.first %}left{% else %}right{% endif %}" style="padding:0 0 10px {% if forloop.first %}0{% else %}12px{% endif %};font-size:13px;line-height:18px;font-weight:500;color:#5b6474;">{{ cell }}</th>{% endfor %}</tr>{% for row in table.rows %}
+<tr>{% for cell in row %}<td align="{% if forloop.first %}left{% else %}right{% endif %}" style="padding:11px 0 11px {% if forloop.first %}0{% else %}12px{% endif %};border-top:1px solid #e5e9f2;font-size:15px;line-height:21px;{% if forloop.first %}font-weight:500;{% else %}white-space:nowrap;{% endif %}{% if cell == 'Out of stock' %}color:#b42318;font-weight:600;{% endif %}">{{ cell }}</td>{% endfor %}</tr>{% endfor %}
+</table>
+{% if more %}<p style="margin:0 0 16px;font-size:15px;line-height:22px;color:#5b6474;">{{ more }}</p>{% endif %}
+{% endif %}{% if button %}<table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin:24px 0 0;"><tr><td bgcolor="#1e3f97" style="background-color:#1e3f97;border-radius:10px;"><a href="{{ button.url }}" style="display:inline-block;padding:13px 24px;font-size:16px;line-height:22px;font-weight:600;color:#ffffff;text-decoration:none;">{{ button.label }}</a></td></tr></table>
+{% endif %}{% if note %}<p style="margin:{% if button %}24px{% else %}0{% endif %} 0 0;font-size:14px;line-height:21px;color:#5b6474;">{{ note }}</p>{% endif %}
+</td></tr>
+<tr><td align="center" style="padding:24px 24px 0;font-size:13px;line-height:19px;color:#5b6474;">
+{% if reason %}{{ reason }}<br>{% endif %}Sent by {{ sender }}
+</td></tr>
+</table>
+</td></tr>
+</table>
+</body>
+</html>

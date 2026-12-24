@@ -86,8 +86,12 @@ def _totals(vendor, start, end):
     }, sales, items, expenses
 
 
+def totals(vendor, start, end):
+    return _totals(vendor, start, end)[0]
+
+
 def build(vendor, start, end):
-    totals, sales, items, expenses = _totals(vendor, start, end)
+    summary, sales, items, expenses = _totals(vendor, start, end)
 
     # Same-length period immediately before, for comparison
     length = (end - start).days + 1
@@ -156,7 +160,7 @@ def build(vendor, start, end):
     return {
         'period': {'start_date': start.isoformat(), 'end_date': end.isoformat(), 'granularity': 'month' if by_month else 'day'},
         'previous_period': {'start_date': prev_start.isoformat(), 'end_date': prev_end.isoformat()},
-        'totals': totals,
+        'totals': summary,
         'previous': previous,
         'expenses_by_category': expense_lines,
         'trend': trend,
@@ -164,14 +168,20 @@ def build(vendor, start, end):
     }
 
 
-def to_xlsx(report, company='KitchenWare'):
+def to_xlsx(report, company, money):
+    """The report as a workbook. `money` (ShopMoney) puts the amounts in the shop's currency."""
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Border, Font, PatternFill, Side
 
     wb = Workbook()
     ws = wb.active
     ws.title = 'Profit and loss'
-    money = '#,##0;(#,##0);-'
+    number = '#,##0' if money.code == 'TZS' else '#,##0.00'
+    fmt = f'{number};({number});-'
+
+    def amount(tzs):
+        return float(money.show(tzs))
+
     bold = Font(bold=True)
     muted = Font(color='6B7280')
     line = Border(top=Side(style='thin', color='9CA3AF'))
@@ -184,7 +194,7 @@ def to_xlsx(report, company='KitchenWare'):
     ws['A1'].font = Font(bold=True, size=14)
     ws['A2'] = 'Profit and loss statement'
     ws['A2'].font = Font(bold=True, size=12)
-    ws['A3'] = f"{period['start_date']} to {period['end_date']}  (TZS)"
+    ws['A3'] = f"{period['start_date']} to {period['end_date']}  ({money.code})"
     ws['A3'].font = muted
 
     ws.append([])
@@ -194,11 +204,11 @@ def to_xlsx(report, company='KitchenWare'):
         c.fill = head_fill
 
     def row(label, cur, prev, style=None, indent=0):
-        ws.append([label, float(cur), float(prev)])
+        ws.append([label, amount(cur), amount(prev)])
         r = ws.max_row
         ws.cell(r, 1).alignment = Alignment(indent=indent)
         for col in (2, 3):
-            ws.cell(r, col).number_format = money
+            ws.cell(r, col).number_format = fmt
         if style == 'subtotal':
             for col in (1, 2, 3):
                 ws.cell(r, col).font = bold
@@ -233,9 +243,9 @@ def to_xlsx(report, company='KitchenWare'):
     ws.append(['Net margin', f"{t['net_margin']}%" if t['net_margin'] is not None else '-',
                f"{p['net_margin']}%" if p['net_margin'] is not None else '-'])
     ws.append(['Completed sales', t['sales_count'], p['sales_count']])
-    ws.append(['Tax collected (not income)', float(t['tax_collected']), float(p['tax_collected'])])
-    ws.cell(ws.max_row, 2).number_format = money
-    ws.cell(ws.max_row, 3).number_format = money
+    ws.append(['Tax collected (not income)', amount(t['tax_collected']), amount(p['tax_collected'])])
+    ws.cell(ws.max_row, 2).number_format = fmt
+    ws.cell(ws.max_row, 3).number_format = fmt
     for r in range(ws.max_row - 3, ws.max_row + 1):
         ws.cell(r, 1).font = muted
     ws.column_dimensions['A'].width = 34
@@ -249,11 +259,11 @@ def to_xlsx(report, company='KitchenWare'):
         c.font = bold
         c.fill = head_fill
     for item in report['trend']:
-        tr.append([item['period'], float(item['net_sales']), float(item['cogs']), float(item['gross_profit']),
-                   float(item['expenses']), float(item['net_profit'])])
+        tr.append([item['period'], amount(item['net_sales']), amount(item['cogs']), amount(item['gross_profit']),
+                   amount(item['expenses']), amount(item['net_profit'])])
     for r in tr.iter_rows(min_row=2, min_col=2):
         for c in r:
-            c.number_format = money
+            c.number_format = fmt
     for col, w in zip('ABCDEF', (14, 16, 16, 16, 16, 16)):
         tr.column_dimensions[col].width = w
 
@@ -264,11 +274,11 @@ def to_xlsx(report, company='KitchenWare'):
         c.font = bold
         c.fill = head_fill
     for item in report['top_products']:
-        pr.append([item['name'], item['quantity'], float(item['revenue']), float(item['cost']),
-                   float(item['gross_profit']), item['margin']])
+        pr.append([item['name'], item['quantity'], amount(item['revenue']), amount(item['cost']),
+                   amount(item['gross_profit']), item['margin']])
     for r in pr.iter_rows(min_row=2, min_col=3, max_col=5):
         for c in r:
-            c.number_format = money
+            c.number_format = fmt
     for col, w in zip('ABCDEF', (36, 10, 16, 16, 16, 10)):
         pr.column_dimensions[col].width = w
 
